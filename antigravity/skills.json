@@ -1,8 +1,0 @@
-{
-  "entries": [
-    {
-      "path": "$HOME/.claude/skills",
-      "exclude": ["synced", ".trash", "impeccable"]
-    }
-  ]
-}

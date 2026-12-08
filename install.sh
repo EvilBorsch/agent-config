@@ -15,18 +15,18 @@ usage() {
   cat <<'EOF'
 Usage: ./install.sh [options]
 
-Restores global instructions (AGENTS.md / CLAUDE.md), custom skills, plugins,
-and CLI configuration for selected CLIs. Each CLI target is self-contained and
-does NOT require Claude Code or Codex to be installed on the machine.
+Installs shared global instructions (instructions/AGENTS.md), shared skills
+(skills/*), and CLI-specific configs for the selected CLIs. Each CLI target is
+independent and does not touch other CLIs' directories.
 
 Options:
-  --detected       Install only for CLIs detected on this machine (default if no target flag is passed)
-  --all            Install/restore all 4 CLIs
-  --claude         Restore Claude Code config (~/.claude)
-  --codex          Restore Codex CLI config (~/.codex, ~/.agents, ~/plugins)
-  --antigravity    Restore Antigravity config (~/.gemini/config)
-  --opencode       Restore OpenCode config (~/.config/opencode)
-  --skip-external  Skip installing upstream superpowers & impeccable from network
+  --detected       Install for CLIs detected on this machine (default)
+  --all            Install for all 4 CLIs
+  --claude         Claude Code (~/.claude)
+  --codex          Codex CLI (~/.codex, ~/.agents/skills)
+  --antigravity    Antigravity (~/.gemini/config)
+  --opencode       OpenCode (~/.config/opencode)
+  --skip-external  Skip fetching upstream superpowers and impeccable
   -h, --help       Show this help
 EOF
 }
@@ -69,7 +69,7 @@ detect_clis() {
   fi
 
   if [[ "$DO_CLAUDE" == "false" && "$DO_CODEX" == "false" && "$DO_ANTIGRAVITY" == "false" && "$DO_OPENCODE" == "false" ]]; then
-    echo "No supported CLIs detected. Pass explicit flags, e.g.: ./install.sh --antigravity --opencode" >&2
+    echo "No supported CLIs detected. Pass explicit flags, e.g.: ./install.sh --antigravity" >&2
     exit 1
   fi
 }
@@ -77,6 +77,18 @@ detect_clis() {
 if [[ "$DO_DETECTED" == "true" ]]; then
   detect_clis
 fi
+
+copy_shared_skills() {
+  local dst_dir="$1"
+  mkdir -p "$dst_dir"
+  for skill_dir in "$REPO_DIR/skills"/*; do
+    [[ -d "$skill_dir" ]] || continue
+    local name
+    name="$(basename "$skill_dir")"
+    rm -rf "$dst_dir/$name"
+    cp -R "$skill_dir" "$dst_dir/$name"
+  done
+}
 
 run_impeccable_install() {
   local providers="$1"
@@ -97,10 +109,10 @@ run_impeccable_install() {
 }
 
 install_claude() {
-  log "Restoring Claude Code (~/.claude)"
-  mkdir -p "$HOME/.claude/skills/code-review"
+  log "Installing Claude Code (~/.claude)"
+  mkdir -p "$HOME/.claude"
   cp "$REPO_DIR/instructions/AGENTS.md" "$HOME/.claude/CLAUDE.md"
-  cp "$REPO_DIR/skills/code-review/SKILL.md" "$HOME/.claude/skills/code-review/SKILL.md"
+  copy_shared_skills "$HOME/.claude/skills"
 
   python3 - "$REPO_DIR/claude/settings.template.json" "$HOME/.claude/settings.json" <<'PY'
 import json, os, sys
@@ -141,36 +153,11 @@ PY
 }
 
 install_codex() {
-  log "Restoring Codex CLI (~/.codex, ~/.agents, ~/plugins)"
-  mkdir -p "$HOME/.codex" "$HOME/.agents/plugins" "$HOME/.agents/skills" "$HOME/plugins"
+  log "Installing Codex CLI (~/.codex, ~/.agents/skills)"
+  mkdir -p "$HOME/.codex" "$HOME/.agents/skills"
 
   cp "$REPO_DIR/instructions/AGENTS.md" "$HOME/.codex/AGENTS.md"
-
-  rm -rf "$HOME/plugins/made-code-review"
-  cp -R "$REPO_DIR/codex/plugins/made-code-review" "$HOME/plugins/made-code-review"
-
-  python3 - "$REPO_DIR/codex/plugins/marketplace.json" "$HOME/.agents/plugins/marketplace.json" <<'PY'
-import json, os, sys
-
-src_path, dst_path = sys.argv[1], sys.argv[2]
-with open(src_path, "r", encoding="utf-8") as f:
-    src = json.load(f)
-
-if os.path.exists(dst_path):
-    with open(dst_path, "r", encoding="utf-8") as f:
-        cur = json.load(f)
-    existing = {p.get("name"): p for p in cur.get("plugins", []) if isinstance(p, dict)}
-    for p in src.get("plugins", []):
-        existing[p["name"]] = p
-    cur["plugins"] = list(existing.values())
-    out = cur
-else:
-    out = src
-
-with open(dst_path, "w", encoding="utf-8") as f:
-    json.dump(out, f, indent=2, ensure_ascii=False)
-    f.write("\n")
-PY
+  copy_shared_skills "$HOME/.agents/skills"
 
   python3 - "$REPO_DIR/codex/config.snippet.toml" "$HOME/.codex/config.toml" <<'PY'
 import os, re, sys
@@ -187,7 +174,6 @@ with open(dst_path, "r", encoding="utf-8") as f:
     text = f.read()
 
 desired_plugins = [
-    ("made-code-review@personal", "true"),
     ("superpowers@openai-curated", "false"),
     ("superpowers@openai-curated-remote", "false"),
 ]
@@ -228,31 +214,11 @@ PY
 }
 
 install_antigravity() {
-  log "Restoring Antigravity (~/.gemini/config)"
+  log "Installing Antigravity (~/.gemini/config)"
   mkdir -p "$HOME/.gemini/config/plugins" "$HOME/.gemini/config/skills"
 
-  # Если Claude Code установлен на этой машине, шарим общий CLAUDE.md и ~/.claude/skills;
-  # иначе ставим всё автономно внутрь ~/.gemini/config без создания ~/.claude.
-  if [[ "$DO_CLAUDE" == "true" || -f "$HOME/.claude/CLAUDE.md" ]]; then
-    ln -sfn "$HOME/.claude/CLAUDE.md" "$HOME/.gemini/config/AGENTS.md"
-  else
-    cp "$REPO_DIR/instructions/AGENTS.md" "$HOME/.gemini/config/AGENTS.md"
-  fi
-
-  if [[ "$DO_CLAUDE" == "true" || -f "$HOME/.claude/skills/code-review/SKILL.md" ]]; then
-    python3 - "$REPO_DIR/antigravity/skills.json" "$HOME/.gemini/config/skills.json" <<'PY'
-import os, sys
-
-src_path, dst_path = sys.argv[1], sys.argv[2]
-with open(src_path, "r", encoding="utf-8") as f:
-    content = f.read().replace("$HOME", os.path.expanduser("~"))
-with open(dst_path, "w", encoding="utf-8") as f:
-    f.write(content)
-PY
-  else
-    mkdir -p "$HOME/.gemini/config/skills/code-review"
-    cp "$REPO_DIR/skills/code-review/SKILL.md" "$HOME/.gemini/config/skills/code-review/SKILL.md"
-  fi
+  cp "$REPO_DIR/instructions/AGENTS.md" "$HOME/.gemini/config/AGENTS.md"
+  copy_shared_skills "$HOME/.gemini/config/skills"
 
   if [[ "$SKIP_EXTERNAL" == "false" ]]; then
     local sp_dir="$HOME/.gemini/config/plugins/superpowers"
@@ -262,7 +228,6 @@ PY
       rm -rf "$sp_dir"
       git clone --depth 1 https://github.com/obra/superpowers.git "$sp_dir"
     fi
-    cp "$REPO_DIR/antigravity/superpowers-plugin.json" "$sp_dir/plugin.json"
     mkdir -p "$sp_dir/rules"
     cp "$REPO_DIR/antigravity/superpowers-rules-AGENTS.md" "$sp_dir/rules/AGENTS.md"
 
@@ -271,23 +236,13 @@ PY
 }
 
 install_opencode() {
-  log "Restoring OpenCode (~/.config/opencode)"
+  log "Installing OpenCode (~/.config/opencode)"
   mkdir -p "$HOME/.config/opencode"
 
-  # Если Claude Code установлен на этой машине, шарим общий CLAUDE.md и ~/.claude/skills;
-  # иначе копируем AGENTS.md и code-review напрямую в ~/.config/opencode.
-  if [[ "$DO_CLAUDE" == "true" || -f "$HOME/.claude/CLAUDE.md" ]]; then
-    ln -sfn "$HOME/.claude/CLAUDE.md" "$HOME/.config/opencode/AGENTS.md"
-  else
-    cp "$REPO_DIR/instructions/AGENTS.md" "$HOME/.config/opencode/AGENTS.md"
-  fi
+  cp "$REPO_DIR/instructions/AGENTS.md" "$HOME/.config/opencode/AGENTS.md"
+  copy_shared_skills "$HOME/.config/opencode/skills"
 
-  if [[ "$DO_CLAUDE" != "true" && ! -f "$HOME/.claude/skills/code-review/SKILL.md" ]]; then
-    mkdir -p "$HOME/.config/opencode/skills/code-review"
-    cp "$REPO_DIR/skills/code-review/SKILL.md" "$HOME/.config/opencode/skills/code-review/SKILL.md"
-  fi
-
-  # Мержим базовые настройки OpenCode (plugin, compaction), не затрагивая локальных провайдеров.
+  # Merge base OpenCode settings (plugin, compaction) without touching local providers.
   python3 - "$REPO_DIR/opencode/opencode.json" "$HOME/.config/opencode/opencode.json" <<'PY'
 import json, os, sys
 
@@ -321,8 +276,6 @@ with open(dst_path, "w", encoding="utf-8") as f:
 PY
 
   if [[ "$SKIP_EXTERNAL" == "false" ]]; then
-    # Если Codex уже ставит ~/.agents/skills/impeccable, OpenCode подхватит его оттуда;
-    # иначе ставим нативно в ~/.config/opencode (без создания ~/.codex).
     if [[ "$DO_CODEX" == "false" && ! -d "$HOME/.agents/skills/impeccable" ]]; then
       run_impeccable_install "opencode"
     fi
@@ -334,4 +287,4 @@ PY
 [[ "$DO_ANTIGRAVITY" == "true" ]] && install_antigravity
 [[ "$DO_OPENCODE" == "true" ]] && install_opencode
 
-log "Done! Remember to configure API keys/OAuth logins for each configured CLI (see README.md)."
+log "Done!"
