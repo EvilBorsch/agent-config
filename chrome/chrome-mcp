@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Playwright MCP в режиме расширения: агент работает в обычном Chrome пользователя
+# с его логинами и сертификатами, в отдельной группе вкладок на каждую сессию.
+set -euo pipefail
+
+# Токен из расширения снимает запрос подтверждения при каждом подключении.
+token_file="${XDG_CONFIG_HOME:-$HOME/.config}/chrome-mcp/extension-token"
+if [[ -z "${PLAYWRIGHT_MCP_EXTENSION_TOKEN:-}" && -r "$token_file" ]]; then
+  token="$(<"$token_file")"
+  # Расширение показывает токен строкой KEY=value, и её обычно копируют целиком.
+  export PLAYWRIGHT_MCP_EXTENSION_TOKEN="${token#PLAYWRIGHT_MCP_EXTENSION_TOKEN=}"
+fi
+
+# --background: вкладки агента не активируются и окно Chrome не выходит вперёд, компьютером можно пользоваться.
+# Снимки страниц и логи пишутся в файлы; по умолчанию — в .playwright-mcp текущего репозитория.
+args=(--extension --background --output-dir "${TMPDIR:-/tmp}/chrome-mcp")
+# macOS закрывает папку профиля Chrome от других приложений, и автопоиск расширения в ней падает.
+# С явным путём к Chrome Playwright пропускает поиск и открывает страницу подключения
+# в уже запущенном Chrome, в последнем активном профиле.
+mac_chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+if [[ -x "$mac_chrome" ]]; then
+  args+=(--executable-path "$mac_chrome")
+fi
+
+# latest, а не фиксированная версия: расширение в Chrome обновляется само,
+# и протокол сервера должен от него не отставать.
+exec npx -y @playwright/mcp@latest "${args[@]}" "$@"

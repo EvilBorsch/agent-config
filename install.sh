@@ -54,6 +54,54 @@ fi
 
 log() { printf '\n==> %s\n' "$*"; }
 
+CHROME_MCP_BIN="$HOME/.local/bin/chrome-mcp"
+
+install_chrome_mcp() {
+  log "Installing chrome-mcp ($CHROME_MCP_BIN)"
+  mkdir -p "$(dirname "$CHROME_MCP_BIN")"
+  cp "$REPO_DIR/chrome/chrome-mcp" "$CHROME_MCP_BIN"
+  chmod +x "$CHROME_MCP_BIN"
+}
+
+# Регистрирует chrome-mcp как MCP-сервер «chrome» в конфиге CLI, не трогая остальные серверы.
+register_chrome_mcp() {
+  local format="$1" config="$2"
+  python3 - "$format" "$config" "$CHROME_MCP_BIN" <<'PY'
+import json, os, re, sys
+
+fmt, path, command = sys.argv[1:]
+os.makedirs(os.path.dirname(path), exist_ok=True)
+
+if fmt == "codex":
+    text = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+    # Первый запуск npx скачивает пакет, стандартных 10 секунд на старт не хватает.
+    block = f'[mcp_servers.chrome]\ncommand = "{command}"\nstartup_timeout_sec = 60\n'
+    section = re.compile(r'(?ms)^\[mcp_servers\.chrome\]\n.*?(?=^\[|\Z)')
+    if section.search(text):
+        text = section.sub(lambda _: block + "\n", text)
+    else:
+        text = (text.rstrip("\n") + "\n\n" if text.strip() else "") + block
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    sys.exit(0)
+
+cur = {}
+if os.path.exists(path) and os.path.getsize(path) > 0:
+    with open(path, "r", encoding="utf-8") as f:
+        cur = json.load(f)
+
+if fmt == "opencode":
+    # timeout в OpenCode действует на все запросы к серверу; 5 секунд по умолчанию мало для навигации.
+    cur.setdefault("mcp", {})["chrome"] = {"type": "local", "command": [command], "enabled": True, "timeout": 120000}
+else:
+    cur.setdefault("mcpServers", {})["chrome"] = {"command": command, "args": []}
+
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(cur, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+PY
+}
+
 detect_clis() {
   if command -v claude >/dev/null 2>&1 || [[ -d "$HOME/.claude" ]]; then
     DO_CLAUDE=true
@@ -150,6 +198,13 @@ PY
     fi
     run_impeccable_install "claude"
   fi
+
+  if command -v claude >/dev/null 2>&1; then
+    claude mcp remove -s user chrome >/dev/null 2>&1 || true
+    claude mcp add -s user chrome -- "$CHROME_MCP_BIN"
+  else
+    echo "WARN: claude CLI not found on PATH; run 'claude mcp add -s user chrome -- $CHROME_MCP_BIN' after installing Claude Code" >&2
+  fi
 }
 
 install_codex() {
@@ -198,6 +253,8 @@ with open(dst_path, "w", encoding="utf-8") as f:
     f.write(text)
 PY
 
+  register_chrome_mcp codex "$HOME/.codex/config.toml"
+
   if [[ "$SKIP_EXTERNAL" == "false" ]]; then
     local tmp_sp
     tmp_sp="$(mktemp -d)"
@@ -219,6 +276,8 @@ install_antigravity() {
 
   cp "$REPO_DIR/instructions/AGENTS.md" "$HOME/.gemini/config/AGENTS.md"
   copy_shared_skills "$HOME/.gemini/config/skills"
+
+  register_chrome_mcp antigravity "$HOME/.gemini/config/mcp_config.json"
 
   if [[ "$SKIP_EXTERNAL" == "false" ]]; then
     local sp_dir="$HOME/.gemini/config/plugins/superpowers"
@@ -275,6 +334,8 @@ with open(dst_path, "w", encoding="utf-8") as f:
     f.write("\n")
 PY
 
+  register_chrome_mcp opencode "$HOME/.config/opencode/opencode.json"
+
   if [[ "$SKIP_EXTERNAL" == "false" ]]; then
     if [[ "$DO_CODEX" == "false" && ! -d "$HOME/.agents/skills/impeccable" ]]; then
       run_impeccable_install "opencode"
@@ -282,6 +343,7 @@ PY
   fi
 }
 
+install_chrome_mcp
 [[ "$DO_CLAUDE" == "true" ]] && install_claude
 [[ "$DO_CODEX" == "true" ]] && install_codex
 [[ "$DO_ANTIGRAVITY" == "true" ]] && install_antigravity

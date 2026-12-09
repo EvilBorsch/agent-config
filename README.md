@@ -14,6 +14,7 @@ Each CLI target is completely independent — installing one never creates or mo
 ├── codex/config.snippet.toml            # Codex CLI preferences & plugin overrides
 ├── antigravity/superpowers-rules-AGENTS.md  # Antigravity tool-mapping rule for superpowers
 ├── opencode/opencode.json               # OpenCode plugins & compaction (no providers)
+├── chrome/chrome-mcp                    # `chrome` MCP wrapper: agents drive your real Chrome
 └── install.sh                           # Installer script
 ```
 
@@ -26,7 +27,9 @@ Each CLI target is completely independent — installing one never creates or mo
 | **Antigravity** | `~/.gemini/config/AGENTS.md` | `~/.gemini/config/skills/` | `obra/superpowers` → `~/.gemini/config/plugins/superpowers/`, `impeccable` | `superpowers/rules/AGENTS.md` |
 | **OpenCode** | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/skills/` | `superpowers` (via `opencode.json`), `impeccable` | `~/.config/opencode/opencode.json` |
 
-Secrets, OAuth tokens, local/work providers, caches, and built-in skills are excluded. After install, sign in via each CLI's normal auth flow.
+Every CLI also gets the `chrome` MCP server (see [Chrome for agents](#chrome-for-agents)).
+
+Secrets (including the Playwright Extension token), OAuth tokens, local/work providers, caches, and built-in skills are excluded. After install, sign in via each CLI's normal auth flow.
 
 ## Install
 
@@ -39,6 +42,23 @@ chmod +x ./install.sh
 ./install.sh --antigravity --skip-external   # Local files only, no network fetch
 ```
 
+## Chrome for agents
+
+Agents drive **your everyday Chrome** (same profile, cookies, SSO) through [Playwright MCP](https://github.com/microsoft/playwright-mcp) in extension mode. `install.sh` copies `chrome/chrome-mcp` to `~/.local/bin/chrome-mcp` and registers it as MCP server `chrome`: `claude mcp add -s user`, `[mcp_servers.chrome]` in `~/.codex/config.toml`, `mcpServers.chrome` in `~/.gemini/config/mcp_config.json`, `mcp.chrome` in `~/.config/opencode/opencode.json`.
+
+The wrapper runs `@playwright/mcp@latest --extension --background`: every agent session gets its own tab group, tabs open in the background and Chrome never steals focus. Pages are read as text snapshots, so models without vision work too. It reads the token from `~/.config/chrome-mcp/extension-token`, passes the Chrome binary explicitly (macOS blocks reading Chrome's profile folder, which breaks extension auto-detection) and writes snapshots to `$TMPDIR/chrome-mcp` instead of the current repository.
+
+One-time setup per machine:
+
+1. Install [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm).
+2. Click the extension icon → **Manage clients**, copy the token line (the `PLAYWRIGHT_MCP_EXTENSION_TOKEN=` prefix is fine) and save it:
+   ```bash
+   mkdir -p ~/.config/chrome-mcp && (umask 077 && pbpaste > ~/.config/chrome-mcp/extension-token)
+   ```
+3. Restart the CLIs.
+
+Chrome's native **Select a certificate** dialog can't be answered by the agent: click **OK** once, Chrome remembers the choice until it restarts.
+
 ## Instructions for AI Agents
 
 When asked to set up a machine using this repository:
@@ -46,4 +66,4 @@ When asked to set up a machine using this repository:
 1. **Install only what was requested.** Pass explicit flags (e.g. `./install.sh --antigravity`). If no specific CLI was named, run `./install.sh --detected` or ask. Never touch directories of unrequested CLIs.
 2. **Antigravity prerequisite:** on a fresh machine, Google Antigravity requires [EvilBorsch/agfix](https://github.com/EvilBorsch/agfix) + VPN.
 3. **Keep machine-local overrides local:** if the user asks to tweak the installed `AGENTS.md` for a specific device (e.g. different git rules), edit only the installed file (e.g. `~/.gemini/config/AGENTS.md`), not `instructions/AGENTS.md` in git.
-4. **Verify after install:** check that the target CLI's `AGENTS.md` and `skills/` exist (for Antigravity, `agy plugin list` should show `superpowers`).
+4. **Verify after install:** check that the target CLI's `AGENTS.md` and `skills/` exist (for Antigravity, `agy plugin list` should show `superpowers`), and that `chrome` is listed by `claude mcp list` / `codex mcp list` / `opencode mcp list`.
