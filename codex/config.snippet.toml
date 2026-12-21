@@ -9,9 +9,3 @@ multi_agent = true
 js_repl = false
 memories = true
 chronicle = false
-
-[plugins."superpowers@openai-curated"]
-enabled = false
-
-[plugins."superpowers@openai-curated-remote"]
-enabled = false

@@ -264,6 +264,40 @@ async function installClaude() {
   }
 }
 
+function resolveCodexBinary() {
+  if (hasCommand("codex")) return "codex";
+  if (IS_WIN) {
+    const winApps = path.join(process.env.ProgramFiles || "C:\\Program Files", "WindowsApps");
+    try {
+      const dirs = fs
+        .readdirSync(winApps)
+        .filter((d) => d.startsWith("OpenAI.Codex_"))
+        .sort()
+        .reverse();
+      for (const dir of dirs) {
+        const candidate = path.join(winApps, dir, "app", "resources", "codex.exe");
+        if (fs.existsSync(candidate)) return candidate;
+      }
+    } catch {}
+  } else if (process.platform === "darwin") {
+    const appBin = "/Applications/Codex.app/Contents/Resources/codex";
+    if (fs.existsSync(appBin)) return appBin;
+  }
+  return null;
+}
+
+function stripCodexPluginSections(configPath, pluginIds) {
+  if (!fs.existsSync(configPath)) return;
+  let text = fs.readFileSync(configPath, "utf8");
+  for (const pluginId of pluginIds) {
+    const escapedId = pluginId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pattern = new RegExp(`\\r?\\n?\\[plugins\\."${escapedId}"\\]\\r?\\n[^\\[]*`, "gm");
+    text = text.replace(pattern, "\n");
+  }
+  text = text.replace(/(\r?\n){3,}/g, "\n\n").trimEnd() + "\n";
+  fs.writeFileSync(configPath, text, "utf8");
+}
+
 async function installCodex() {
   log("Installing Codex CLI (~/.codex, ~/.agents/skills)");
   const codexDir = path.join(HOME, ".codex");
@@ -278,27 +312,6 @@ async function installCodex() {
   const dstPath = path.join(codexDir, "config.toml");
   if (!fs.existsSync(dstPath)) {
     fs.copyFileSync(snippetPath, dstPath);
-  } else {
-    let text = fs.readFileSync(dstPath, "utf8");
-    for (const [pluginId, enabled] of [
-      ["superpowers@openai-curated", "false"],
-      ["superpowers@openai-curated-remote", "false"],
-    ]) {
-      const escapedId = pluginId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const pattern = new RegExp(`(^\\[plugins\\."${escapedId}"\\]\\r?\\n)([\\s\\S]*?)(?=\\r?\\n\\[|(?![\\s\\S]))`, "m");
-      const m = pattern.exec(text);
-      if (m) {
-        let body = m[2];
-        body = /^enabled\s*=/m.test(body)
-          ? body.replace(/^enabled\s*=.*$/m, `enabled = ${enabled}`)
-          : `enabled = ${enabled}\n${body}`;
-        text = text.slice(0, m.index) + m[1] + body + text.slice(m.index + m[0].length);
-      } else {
-        if (text && !text.endsWith("\n")) text += "\n";
-        text += `\n[plugins."${pluginId}"]\nenabled = ${enabled}\n`;
-      }
-    }
-    fs.writeFileSync(dstPath, text, "utf8");
   }
 
   registerChromeMcp("codex", dstPath);
@@ -306,18 +319,25 @@ async function installCodex() {
   if (!skipExternal) {
     let spViaPlugin = false;
     let hfViaPlugin = false;
-    if (hasCommand("codex")) {
-      if (
-        run("codex", ["plugin", "marketplace", "add", "obra/superpowers"], { silent: true }).status === 0 &&
-        run("codex", ["plugin", "add", "superpowers@superpowers-dev"], { silent: true }).status === 0
-      ) {
+    const codexBin = resolveCodexBinary();
+    if (codexBin) {
+      // Ставим свежие плагины напрямую из Git-маркетплейсов и удаляем старые curated-дубли.
+      run(codexBin, ["plugin", "marketplace", "add", "obra/superpowers"], { silent: true });
+      run(codexBin, ["plugin", "marketplace", "upgrade", "superpowers-dev"], { silent: true });
+      if (run(codexBin, ["plugin", "add", "superpowers@superpowers-dev"], { silent: true }).status === 0) {
         spViaPlugin = true;
         fs.rmSync(path.join(skillsDir, "superpowers"), { recursive: true, force: true });
+        run(codexBin, ["plugin", "remove", "superpowers@openai-curated"], { silent: true });
+        run(codexBin, ["plugin", "remove", "superpowers@openai-curated-remote"], { silent: true });
+        stripCodexPluginSections(dstPath, [
+          "superpowers@openai-curated",
+          "superpowers@openai-curated-remote",
+        ]);
       }
-      if (
-        run("codex", ["plugin", "marketplace", "add", "heygen-com/hyperframes"], { silent: true }).status === 0 &&
-        run("codex", ["plugin", "add", "hyperframes@hyperframes"], { silent: true }).status === 0
-      ) {
+
+      run(codexBin, ["plugin", "marketplace", "add", "heygen-com/hyperframes"], { silent: true });
+      run(codexBin, ["plugin", "marketplace", "upgrade", "hyperframes"], { silent: true });
+      if (run(codexBin, ["plugin", "add", "hyperframes@hyperframes"], { silent: true }).status === 0) {
         hfViaPlugin = true;
         fs.rmSync(path.join(skillsDir, "hyperframes"), { recursive: true, force: true });
       }

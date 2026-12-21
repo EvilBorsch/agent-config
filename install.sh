@@ -242,6 +242,18 @@ PY
   fi
 }
 
+resolve_codex_bin() {
+  if command -v codex >/dev/null 2>&1; then
+    command -v codex
+    return 0
+  fi
+  if [[ -x "/Applications/Codex.app/Contents/Resources/codex" ]]; then
+    printf '%s\n' "/Applications/Codex.app/Contents/Resources/codex"
+    return 0
+  fi
+  return 1
+}
+
 install_codex() {
   log "Installing Codex CLI (~/.codex, ~/.agents/skills)"
   mkdir -p "$HOME/.codex" "$HOME/.agents/skills"
@@ -249,56 +261,42 @@ install_codex() {
   cp "$REPO_DIR/instructions/AGENTS.md" "$HOME/.codex/AGENTS.md"
   copy_shared_skills "$HOME/.agents/skills"
 
-  python3 - "$REPO_DIR/codex/config.snippet.toml" "$HOME/.codex/config.toml" <<'PY'
-import os, re, sys
-
-snippet_path, dst_path = sys.argv[1], sys.argv[2]
-if not os.path.exists(dst_path):
-    with open(snippet_path, "r", encoding="utf-8") as f:
-        content = f.read()
-    with open(dst_path, "w", encoding="utf-8") as f:
-        f.write(content)
-    sys.exit(0)
-
-with open(dst_path, "r", encoding="utf-8") as f:
-    text = f.read()
-
-desired_plugins = [
-    ("superpowers@openai-curated", "false"),
-    ("superpowers@openai-curated-remote", "false"),
-]
-
-for plugin_id, enabled in desired_plugins:
-    header = f'[plugins."{plugin_id}"]'
-    pattern = re.compile(rf'(?ms)^\[plugins\."{re.escape(plugin_id)}"\]\n(.*?)(?=^\[|\Z)')
-    m = pattern.search(text)
-    if m:
-        body = m.group(1)
-        if re.search(r'(?m)^enabled\s*=', body):
-            new_body = re.sub(r'(?m)^enabled\s*=.*$', f'enabled = {enabled}', body)
-        else:
-            new_body = f'enabled = {enabled}\n' + body
-        text = text[:m.start(1)] + new_body + text[m.end(1):]
-    else:
-        if text and not text.endswith("\n"):
-            text += "\n"
-        text += f"\n{header}\nenabled = {enabled}\n"
-
-with open(dst_path, "w", encoding="utf-8") as f:
-    f.write(text)
-PY
+  if [[ ! -f "$HOME/.codex/config.toml" ]]; then
+    cp "$REPO_DIR/codex/config.snippet.toml" "$HOME/.codex/config.toml"
+  fi
 
   register_chrome_mcp codex "$HOME/.codex/config.toml"
 
   if [[ "$SKIP_EXTERNAL" == "false" ]]; then
     local sp_via_plugin=false
     local hf_via_plugin=false
-    if command -v codex >/dev/null 2>&1; then
-      if codex plugin marketplace add obra/superpowers >/dev/null 2>&1 && codex plugin add superpowers@superpowers-dev >/dev/null 2>&1; then
+    local codex_bin=""
+    codex_bin="$(resolve_codex_bin || true)"
+    if [[ -n "$codex_bin" ]]; then
+      "$codex_bin" plugin marketplace add obra/superpowers >/dev/null 2>&1 || true
+      "$codex_bin" plugin marketplace upgrade superpowers-dev >/dev/null 2>&1 || true
+      if "$codex_bin" plugin add superpowers@superpowers-dev >/dev/null 2>&1; then
         sp_via_plugin=true
         rm -rf "$HOME/.agents/skills/superpowers"
+        "$codex_bin" plugin remove superpowers@openai-curated >/dev/null 2>&1 || true
+        "$codex_bin" plugin remove superpowers@openai-curated-remote >/dev/null 2>&1 || true
+        python3 - "$HOME/.codex/config.toml" <<'PY'
+import os, re, sys
+p = sys.argv[1]
+if not os.path.exists(p):
+    sys.exit(0)
+with open(p, "r", encoding="utf-8") as f:
+    text = f.read()
+for pid in ("superpowers@openai-curated", "superpowers@openai-curated-remote"):
+    text = re.sub(rf'(?ms)\r?\n?\[plugins\."{re.escape(pid)}"\]\r?\n[^\[]*', '\n', text)
+text = re.sub(r'(\r?\n){3,}', '\n\n', text).rstrip() + '\n'
+with open(p, "w", encoding="utf-8") as f:
+    f.write(text)
+PY
       fi
-      if codex plugin marketplace add heygen-com/hyperframes >/dev/null 2>&1 && codex plugin add hyperframes@hyperframes >/dev/null 2>&1; then
+      "$codex_bin" plugin marketplace add heygen-com/hyperframes >/dev/null 2>&1 || true
+      "$codex_bin" plugin marketplace upgrade hyperframes >/dev/null 2>&1 || true
+      if "$codex_bin" plugin add hyperframes@hyperframes >/dev/null 2>&1; then
         hf_via_plugin=true
         rm -rf "$HOME/.agents/skills/hyperframes"
       fi
