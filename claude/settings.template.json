@@ -2,11 +2,17 @@
   "model": "opus",
   "disableClaudeAiConnectors": true,
   "enabledPlugins": {
-    "superpowers@claude-plugins-official": true,
+    "superpowers@superpowers-marketplace": true,
     "hyperframes@hyperframes": true,
     "impeccable@impeccable": true
   },
   "extraKnownMarketplaces": {
+    "superpowers-marketplace": {
+      "source": {
+        "source": "github",
+        "repo": "obra/superpowers-marketplace"
+      }
+    },
     "hyperframes": {
       "source": {
         "source": "github",

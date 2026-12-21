@@ -5,9 +5,9 @@ description: Core Superpowers workflow activation and Antigravity CLI tool mappi
 
 # Superpowers (Antigravity CLI)
 
-You have the **superpowers** plugin installed. Before starting any task (including clarifying questions), check whether any of the installed superpowers skills apply (`brainstorming`, `writing-plans`, `executing-plans`, `subagent-driven-development`, `test-driven-development`, `systematic-debugging`, `verification-before-completion`, `requesting-code-review`, `receiving-code-review`, `dispatching-parallel-agents`, `using-git-worktrees`, `finishing-a-development-branch`, `writing-skills`). If there is even a 1% chance a skill applies, read its `SKILL.md` with `read_file` and follow it.
+You have the **superpowers** plugin installed. Before starting any task (including clarifying questions), check whether any of the installed superpowers skills apply (`brainstorming`, `writing-plans`, `executing-plans`, `subagent-driven-development`, `test-driven-development`, `systematic-debugging`, `verification-before-completion`, `diagnosing-superpowers`, `requesting-code-review`, `receiving-code-review`, `dispatching-parallel-agents`, `using-git-worktrees`, `finishing-a-development-branch`, `writing-skills`). If there is even a 1% chance a skill applies, read its `SKILL.md` with `read_file` and follow it.
 
-User instructions (`AGENTS.md`, `GEMINI.md`, direct user requests) always take precedence over skill instructions when they conflict (for example, local-only git restrictions override worktree/commit steps in skills).
+User instructions (`AGENTS.md`, `GEMINI.md`, direct user requests) always take precedence over skill instructions when they conflict.
 
 ## Antigravity CLI Tool Mapping
 

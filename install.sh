@@ -221,15 +221,17 @@ PY
 
   if [[ "$SKIP_EXTERNAL" == "false" ]]; then
     if command -v claude >/dev/null 2>&1; then
-      claude plugin install superpowers@claude-plugins-official --scope user 2>/dev/null || true
+      claude plugin marketplace add obra/superpowers-marketplace 2>/dev/null || true
+      claude plugin install superpowers@superpowers-marketplace --scope user 2>/dev/null || true
+      claude plugin uninstall superpowers@claude-plugins-official --scope user 2>/dev/null || true
       claude plugin marketplace add heygen-com/hyperframes 2>/dev/null || true
       claude plugin install hyperframes@hyperframes --scope user 2>/dev/null || true
       claude plugin marketplace add pbakaus/impeccable 2>/dev/null || true
       claude plugin install impeccable@impeccable --scope user 2>/dev/null || true
-      # Удаляем старый standalone-скилл impeccable, чтобы не дублировался с плагином.
-      rm -rf "$HOME/.claude/skills/impeccable"
+      # Удаляем старые standalone-скиллы, чтобы не дублировались с плагинами.
+      rm -rf "$HOME/.claude/skills/superpowers" "$HOME/.claude/skills/hyperframes" "$HOME/.claude/skills/impeccable"
     else
-      echo "WARN: claude CLI not found on PATH; enable superpowers@claude-plugins-official, hyperframes@hyperframes, and impeccable@impeccable after installing Claude Code" >&2
+      echo "WARN: claude CLI not found on PATH; enable superpowers@superpowers-marketplace, hyperframes@hyperframes, and impeccable@impeccable after installing Claude Code" >&2
       run_impeccable_install "claude"
     fi
   fi
@@ -336,7 +338,10 @@ install_antigravity() {
 
   if [[ "$SKIP_EXTERNAL" == "false" ]]; then
     local sp_dir="$HOME/.gemini/config/plugins/superpowers"
-    if command -v agy >/dev/null 2>&1; then
+    local has_agy=false
+    command -v agy >/dev/null 2>&1 && has_agy=true
+
+    if [[ "$has_agy" == "true" ]]; then
       agy plugin install https://github.com/obra/superpowers || true
     elif [[ -d "$sp_dir/.git" ]]; then
       git -C "$sp_dir" pull --ff-only || true
@@ -347,13 +352,23 @@ install_antigravity() {
     if [[ -d "$sp_dir" ]]; then
       mkdir -p "$sp_dir/rules"
       cp "$REPO_DIR/antigravity/superpowers-rules-AGENTS.md" "$sp_dir/rules/AGENTS.md"
+      rm -rf "$HOME/.gemini/config/skills/superpowers"
     fi
 
-    fetch_hyperframes_plugin
-    rm -rf "$HOME/.gemini/config/plugins/hyperframes"
-    cp -R "$HYPERFRAMES_CACHE_DIR/hyperframes" "$HOME/.gemini/config/plugins/hyperframes"
+    if [[ "$has_agy" == "true" ]] && agy plugin install https://github.com/heygen-com/hyperframes; then
+      rm -rf "$HOME/.gemini/config/skills/hyperframes"
+    else
+      fetch_hyperframes_plugin
+      rm -rf "$HOME/.gemini/config/plugins/hyperframes"
+      cp -R "$HYPERFRAMES_CACHE_DIR/hyperframes" "$HOME/.gemini/config/plugins/hyperframes"
+      rm -rf "$HOME/.gemini/config/skills/hyperframes"
+    fi
 
-    run_impeccable_install "antigravity"
+    if [[ "$has_agy" == "true" ]] && agy plugin install https://github.com/pbakaus/impeccable; then
+      rm -rf "$HOME/.gemini/config/skills/impeccable"
+    else
+      run_impeccable_install "antigravity"
+    fi
   fi
 }
 
@@ -407,6 +422,15 @@ PY
   register_chrome_mcp opencode "$HOME/.config/opencode/opencode.json"
 
   if [[ "$SKIP_EXTERNAL" == "false" ]]; then
+    rm -f "$HOME/.config/opencode/plugins/superpowers.js"
+    rm -rf "$HOME/.config/opencode/skills/superpowers"
+    if command -v opencode >/dev/null 2>&1; then
+      local sp_spec="superpowers@git+https://github.com/obra/superpowers.git"
+      opencode plugin remove "$sp_spec" >/dev/null 2>&1 || true
+      opencode plugin add "$sp_spec" || true
+      opencode plugin update >/dev/null 2>&1 || true
+    fi
+
     fetch_hyperframes_plugin
     mkdir -p "$HOME/.config/opencode/skills"
     for skill_dir in "$HYPERFRAMES_CACHE_DIR/hyperframes/skills"/*; do

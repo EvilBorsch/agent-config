@@ -24,10 +24,10 @@ Each CLI target is completely independent — installing one never creates or mo
 
 | CLI | Instructions | Shared skills (`skills/*`) | External bundles | CLI config |
 | :--- | :--- | :--- | :--- | :--- |
-| **Claude Code** | `~/.claude/CLAUDE.md` | `~/.claude/skills/` | `superpowers@claude-plugins-official`, `hyperframes@hyperframes`, `impeccable@impeccable` | `~/.claude/settings.json` |
+| **Claude Code** | `~/.claude/CLAUDE.md` | `~/.claude/skills/` | `superpowers@superpowers-marketplace`, `hyperframes@hyperframes`, `impeccable@impeccable` | `~/.claude/settings.json` |
 | **Codex CLI** | `~/.codex/AGENTS.md` | `~/.agents/skills/` | `superpowers@superpowers-dev` & `hyperframes@hyperframes` plugins (fallback → `~/.agents/skills/`), `impeccable` | `~/.codex/config.toml` |
-| **Antigravity** | `~/.gemini/config/AGENTS.md` | `~/.gemini/config/skills/` | `obra/superpowers` (`agy plugin install`), `heygen-com/hyperframes` → `~/.gemini/config/plugins/hyperframes/`, `impeccable` | `superpowers/rules/AGENTS.md` |
-| **OpenCode** | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/skills/` | `superpowers` (via `plugins` in `opencode.json`), `heygen-com/hyperframes` → `~/.config/opencode/skills/`, `impeccable` | `~/.config/opencode/opencode.json` |
+| **Antigravity** | `~/.gemini/config/AGENTS.md` | `~/.gemini/config/skills/` | `superpowers`, `hyperframes`, `impeccable` via `agy plugin install` | `superpowers/rules/AGENTS.md` |
+| **OpenCode** | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/skills/` | `superpowers` (`opencode plugin add` + v2 `plugins`), `hyperframes` & `impeccable` skills | `~/.config/opencode/opencode.json` |
 
 Every CLI also gets the `chrome` MCP server (see [Chrome for agents](#chrome-for-agents)). [HyperFrames](https://github.com/heygen-com/hyperframes) requires Node.js 22.19+ and FFmpeg for local preview/rendering.
 

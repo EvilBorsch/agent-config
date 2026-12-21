@@ -244,11 +244,15 @@ async function installClaude() {
 
   if (!skipExternal) {
     if (hasCommand("claude")) {
-      run("claude", ["plugin", "install", "superpowers@claude-plugins-official", "--scope", "user"]);
+      run("claude", ["plugin", "marketplace", "add", "obra/superpowers-marketplace"]);
+      run("claude", ["plugin", "install", "superpowers@superpowers-marketplace", "--scope", "user"]);
+      run("claude", ["plugin", "uninstall", "superpowers@claude-plugins-official", "--scope", "user"], { silent: true });
       run("claude", ["plugin", "marketplace", "add", "heygen-com/hyperframes"]);
       run("claude", ["plugin", "install", "hyperframes@hyperframes", "--scope", "user"]);
       run("claude", ["plugin", "marketplace", "add", "pbakaus/impeccable"]);
       run("claude", ["plugin", "install", "impeccable@impeccable", "--scope", "user"]);
+      fs.rmSync(path.join(claudeDir, "skills", "superpowers"), { recursive: true, force: true });
+      fs.rmSync(path.join(claudeDir, "skills", "hyperframes"), { recursive: true, force: true });
       fs.rmSync(path.join(claudeDir, "skills", "impeccable"), { recursive: true, force: true });
     } else {
       console.warn("WARN: claude CLI not found on PATH; enable plugins after installing Claude Code");
@@ -376,7 +380,8 @@ async function installAntigravity() {
 
   if (!skipExternal) {
     const spDir = path.join(pluginsDir, "superpowers");
-    if (hasCommand("agy")) {
+    const hasAgy = hasCommand("agy");
+    if (hasAgy) {
       run("agy", ["plugin", "install", "https://github.com/obra/superpowers"]);
     } else if (fs.existsSync(path.join(spDir, ".git"))) {
       run("git", ["-C", spDir, "pull", "--ff-only"]);
@@ -387,12 +392,22 @@ async function installAntigravity() {
     if (fs.existsSync(spDir)) {
       fs.mkdirSync(path.join(spDir, "rules"), { recursive: true });
       fs.copyFileSync(path.join(REPO_DIR, "antigravity", "superpowers-rules-AGENTS.md"), path.join(spDir, "rules", "AGENTS.md"));
+      fs.rmSync(path.join(skillsDir, "superpowers"), { recursive: true, force: true });
     }
 
-    const hfCache = await fetchHyperframesPlugin();
-    copyDirClean(path.join(hfCache, "hyperframes"), path.join(pluginsDir, "hyperframes"));
+    if (hasAgy && run("agy", ["plugin", "install", "https://github.com/heygen-com/hyperframes"]).status === 0) {
+      fs.rmSync(path.join(skillsDir, "hyperframes"), { recursive: true, force: true });
+    } else {
+      const hfCache = await fetchHyperframesPlugin();
+      copyDirClean(path.join(hfCache, "hyperframes"), path.join(pluginsDir, "hyperframes"));
+      fs.rmSync(path.join(skillsDir, "hyperframes"), { recursive: true, force: true });
+    }
 
-    runImpeccableInstall("antigravity");
+    if (hasAgy && run("agy", ["plugin", "install", "https://github.com/pbakaus/impeccable"]).status === 0) {
+      fs.rmSync(path.join(skillsDir, "impeccable"), { recursive: true, force: true });
+    } else {
+      runImpeccableInstall("antigravity");
+    }
   }
 }
 
@@ -434,6 +449,16 @@ async function installOpencode() {
   registerChromeMcp("opencode", dstPath);
 
   if (!skipExternal) {
+    // Убираем устаревшие симлинки/копии superpowers, чтобы не конфликтовали с нативным плагином OpenCode v2.
+    fs.rmSync(path.join(ocDir, "plugins", "superpowers.js"), { force: true });
+    fs.rmSync(path.join(skillsDir, "superpowers"), { recursive: true, force: true });
+    if (hasCommand("opencode")) {
+      const spSpec = "superpowers@git+https://github.com/obra/superpowers.git";
+      run("opencode", ["plugin", "remove", spSpec], { silent: true });
+      run("opencode", ["plugin", "add", spSpec]);
+      run("opencode", ["plugin", "update"], { silent: true });
+    }
+
     const hfCache = await fetchHyperframesPlugin();
     fs.mkdirSync(skillsDir, { recursive: true });
     const hfSkillsRoot = path.join(hfCache, "hyperframes", "skills");
