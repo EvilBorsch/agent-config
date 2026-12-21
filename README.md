@@ -14,24 +14,28 @@ Each CLI target is completely independent — installing one never creates or mo
 ├── codex/config.snippet.toml            # Codex CLI preferences & plugin overrides
 ├── antigravity/superpowers-rules-AGENTS.md  # Antigravity tool-mapping rule for superpowers
 ├── opencode/opencode.json               # OpenCode plugins & compaction (no providers)
-├── chrome/chrome-mcp                    # `chrome` MCP wrapper: agents drive your real Chrome
-└── install.sh                           # Installer script
+├── chrome/chrome-mcp                    # `chrome` MCP wrapper (macOS/Linux): agents drive your real Chrome
+├── chrome/chrome-mcp.cmd                # `chrome` MCP wrapper (Windows)
+├── install.sh                           # Installer script (macOS/Linux)
+└── install.mjs                          # Cross-platform Node.js installer (Windows/macOS/Linux)
 ```
 
 ## What Gets Installed
 
 | CLI | Instructions | Shared skills (`skills/*`) | External bundles | CLI config |
 | :--- | :--- | :--- | :--- | :--- |
-| **Claude Code** | `~/.claude/CLAUDE.md` | `~/.claude/skills/` | `superpowers@claude-plugins-official`, `hyperframes@hyperframes`, `impeccable` | `~/.claude/settings.json` |
-| **Codex CLI** | `~/.codex/AGENTS.md` | `~/.agents/skills/` | `obra/superpowers` → `~/.agents/skills/superpowers/`, `heygen-com/hyperframes` → `~/.agents/skills/hyperframes/`, `impeccable` | `~/.codex/config.toml` |
-| **Antigravity** | `~/.gemini/config/AGENTS.md` | `~/.gemini/config/skills/` | `obra/superpowers` → `~/.gemini/config/plugins/superpowers/`, `heygen-com/hyperframes` → `~/.gemini/config/plugins/hyperframes/`, `impeccable` | `superpowers/rules/AGENTS.md` |
-| **OpenCode** | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/skills/` | `superpowers` (via `opencode.json`), `heygen-com/hyperframes` → `~/.config/opencode/skills/`, `impeccable` | `~/.config/opencode/opencode.json` |
+| **Claude Code** | `~/.claude/CLAUDE.md` | `~/.claude/skills/` | `superpowers@claude-plugins-official`, `hyperframes@hyperframes`, `impeccable@impeccable` | `~/.claude/settings.json` |
+| **Codex CLI** | `~/.codex/AGENTS.md` | `~/.agents/skills/` | `superpowers@superpowers-dev` & `hyperframes@hyperframes` plugins (fallback → `~/.agents/skills/`), `impeccable` | `~/.codex/config.toml` |
+| **Antigravity** | `~/.gemini/config/AGENTS.md` | `~/.gemini/config/skills/` | `obra/superpowers` (`agy plugin install`), `heygen-com/hyperframes` → `~/.gemini/config/plugins/hyperframes/`, `impeccable` | `superpowers/rules/AGENTS.md` |
+| **OpenCode** | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/skills/` | `superpowers` (via `plugins` in `opencode.json`), `heygen-com/hyperframes` → `~/.config/opencode/skills/`, `impeccable` | `~/.config/opencode/opencode.json` |
 
 Every CLI also gets the `chrome` MCP server (see [Chrome for agents](#chrome-for-agents)). [HyperFrames](https://github.com/heygen-com/hyperframes) requires Node.js 22.19+ and FFmpeg for local preview/rendering.
 
 Secrets (including the Playwright Extension token), OAuth tokens, local/work providers, caches, and built-in skills are excluded. After install, sign in via each CLI's normal auth flow.
 
 ## Install
+
+macOS / Linux:
 
 ```bash
 chmod +x ./install.sh
@@ -40,6 +44,13 @@ chmod +x ./install.sh
 ./install.sh --antigravity    # Specific CLI(s): --claude --codex --antigravity --opencode
 ./install.sh --all            # All 4 CLIs
 ./install.sh --antigravity --skip-external   # Local files only, no network fetch
+```
+
+Windows (or cross-platform via Node.js):
+
+```powershell
+node .\install.mjs --detected
+node .\install.mjs --antigravity --codex --opencode
 ```
 
 ## Chrome for agents
@@ -66,4 +77,4 @@ When asked to set up a machine using this repository:
 1. **Install only what was requested.** Pass explicit flags (e.g. `./install.sh --antigravity`). If no specific CLI was named, run `./install.sh --detected` or ask. Never touch directories of unrequested CLIs.
 2. **Antigravity prerequisite:** on a fresh machine, Google Antigravity requires [EvilBorsch/agfix](https://github.com/EvilBorsch/agfix) + VPN.
 3. **Keep machine-local overrides local:** if the user asks to tweak the installed `AGENTS.md` for a specific device (e.g. different git rules), edit only the installed file (e.g. `~/.gemini/config/AGENTS.md`), not `instructions/AGENTS.md` in git.
-4. **Verify after install:** check that the target CLI's `AGENTS.md` and `skills/` exist (for Antigravity, `agy plugin list` should show `superpowers` and `hyperframes`; for Claude Code, `claude plugin list` should show `superpowers` and `hyperframes`), and that `chrome` is listed by `claude mcp list` / `codex mcp list` / `opencode mcp list`.
+4. **Verify after install:** check that the target CLI's `AGENTS.md` and `skills/` exist (for Antigravity, `agy plugin list` should show `superpowers` and `hyperframes`; for Claude Code, `claude plugin list` should show `superpowers`, `hyperframes`, and `impeccable`), and that `chrome` is listed by `claude mcp list` / `codex mcp list` / `opencode mcp list`.

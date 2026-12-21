@@ -169,19 +169,20 @@ copy_shared_skills() {
 
 run_impeccable_install() {
   local providers="$1"
-  local bin=""
-  if command -v impeccable >/dev/null 2>&1; then
-    bin="$(command -v impeccable)"
+  if command -v npx >/dev/null 2>&1; then
+    npx -y impeccable@latest install --providers="$providers" --global --yes --force
+  elif command -v impeccable >/dev/null 2>&1; then
+    impeccable install --providers="$providers" --global --yes --force
   elif [[ -d "$HOME/.impeccable/bin" ]]; then
+    local bin
     bin="$(find "$HOME/.impeccable/bin" -maxdepth 2 -type f -name impeccable -perm -u+x 2>/dev/null | sort -V | tail -n 1 || true)"
-  fi
-
-  if [[ -n "$bin" ]]; then
-    "$bin" install --providers="$providers" --global --yes --force
-  elif command -v npx >/dev/null 2>&1; then
-    npx -y impeccable install --providers="$providers" --global --yes --force
+    if [[ -n "$bin" ]]; then
+      "$bin" install --providers="$providers" --global --yes --force
+    else
+      echo "WARN: neither npx nor impeccable found; install impeccable manually for providers=$providers" >&2
+    fi
   else
-    echo "WARN: neither impeccable nor npx found; install impeccable manually for providers=$providers" >&2
+    echo "WARN: neither npx nor impeccable found; install impeccable manually for providers=$providers" >&2
   fi
 }
 
@@ -220,14 +221,17 @@ PY
 
   if [[ "$SKIP_EXTERNAL" == "false" ]]; then
     if command -v claude >/dev/null 2>&1; then
-      claude plugin marketplace add obra/superpowers-marketplace 2>/dev/null || true
       claude plugin install superpowers@claude-plugins-official --scope user 2>/dev/null || true
       claude plugin marketplace add heygen-com/hyperframes 2>/dev/null || true
       claude plugin install hyperframes@hyperframes --scope user 2>/dev/null || true
+      claude plugin marketplace add pbakaus/impeccable 2>/dev/null || true
+      claude plugin install impeccable@impeccable --scope user 2>/dev/null || true
+      # Удаляем старый standalone-скилл impeccable, чтобы не дублировался с плагином.
+      rm -rf "$HOME/.claude/skills/impeccable"
     else
-      echo "WARN: claude CLI not found on PATH; enable superpowers@claude-plugins-official and hyperframes@hyperframes after installing Claude Code" >&2
+      echo "WARN: claude CLI not found on PATH; enable superpowers@claude-plugins-official, hyperframes@hyperframes, and impeccable@impeccable after installing Claude Code" >&2
+      run_impeccable_install "claude"
     fi
-    run_impeccable_install "claude"
   fi
 
   if command -v claude >/dev/null 2>&1; then
@@ -287,20 +291,37 @@ PY
   register_chrome_mcp codex "$HOME/.codex/config.toml"
 
   if [[ "$SKIP_EXTERNAL" == "false" ]]; then
-    local tmp_sp
-    tmp_sp="$(mktemp -d)"
-    trap 'rm -rf "$tmp_sp"' RETURN
-    git clone --depth 1 https://github.com/obra/superpowers.git "$tmp_sp/superpowers"
-    rm -rf "$HOME/.agents/skills/superpowers"
-    mkdir -p "$HOME/.agents/skills/superpowers"
-    cp -R "$tmp_sp/superpowers/skills/." "$HOME/.agents/skills/superpowers/"
-    rm -rf "$tmp_sp"
-    trap - RETURN
+    local sp_via_plugin=false
+    local hf_via_plugin=false
+    if command -v codex >/dev/null 2>&1; then
+      if codex plugin marketplace add obra/superpowers >/dev/null 2>&1 && codex plugin add superpowers@superpowers-dev >/dev/null 2>&1; then
+        sp_via_plugin=true
+        rm -rf "$HOME/.agents/skills/superpowers"
+      fi
+      if codex plugin marketplace add heygen-com/hyperframes >/dev/null 2>&1 && codex plugin add hyperframes@hyperframes >/dev/null 2>&1; then
+        hf_via_plugin=true
+        rm -rf "$HOME/.agents/skills/hyperframes"
+      fi
+    fi
 
-    fetch_hyperframes_plugin
-    rm -rf "$HOME/.agents/skills/hyperframes"
-    mkdir -p "$HOME/.agents/skills/hyperframes"
-    cp -R "$HYPERFRAMES_CACHE_DIR/hyperframes/skills/." "$HOME/.agents/skills/hyperframes/"
+    if [[ "$sp_via_plugin" == "false" ]]; then
+      local tmp_sp
+      tmp_sp="$(mktemp -d)"
+      trap 'rm -rf "$tmp_sp"' RETURN
+      git clone --depth 1 https://github.com/obra/superpowers.git "$tmp_sp/superpowers"
+      rm -rf "$HOME/.agents/skills/superpowers"
+      mkdir -p "$HOME/.agents/skills/superpowers"
+      cp -R "$tmp_sp/superpowers/skills/." "$HOME/.agents/skills/superpowers/"
+      rm -rf "$tmp_sp"
+      trap - RETURN
+    fi
+
+    if [[ "$hf_via_plugin" == "false" ]]; then
+      fetch_hyperframes_plugin
+      rm -rf "$HOME/.agents/skills/hyperframes"
+      mkdir -p "$HOME/.agents/skills/hyperframes"
+      cp -R "$HYPERFRAMES_CACHE_DIR/hyperframes/skills/." "$HOME/.agents/skills/hyperframes/"
+    fi
 
     run_impeccable_install "codex"
   fi
@@ -317,14 +338,18 @@ install_antigravity() {
 
   if [[ "$SKIP_EXTERNAL" == "false" ]]; then
     local sp_dir="$HOME/.gemini/config/plugins/superpowers"
-    if [[ -d "$sp_dir/.git" ]]; then
+    if command -v agy >/dev/null 2>&1; then
+      agy plugin install https://github.com/obra/superpowers || true
+    elif [[ -d "$sp_dir/.git" ]]; then
       git -C "$sp_dir" pull --ff-only || true
     else
       rm -rf "$sp_dir"
       git clone --depth 1 https://github.com/obra/superpowers.git "$sp_dir"
     fi
-    mkdir -p "$sp_dir/rules"
-    cp "$REPO_DIR/antigravity/superpowers-rules-AGENTS.md" "$sp_dir/rules/AGENTS.md"
+    if [[ -d "$sp_dir" ]]; then
+      mkdir -p "$sp_dir/rules"
+      cp "$REPO_DIR/antigravity/superpowers-rules-AGENTS.md" "$sp_dir/rules/AGENTS.md"
+    fi
 
     fetch_hyperframes_plugin
     rm -rf "$HOME/.gemini/config/plugins/hyperframes"
@@ -358,11 +383,18 @@ else:
 if "$schema" not in cur and "$schema" in tpl:
     cur["$schema"] = tpl["$schema"]
 
-cur_plugins = cur.get("plugin") if isinstance(cur.get("plugin"), list) else []
-for p in tpl.get("plugin", []):
+cur_plugins = []
+for key in ("plugins", "plugin"):
+    val = cur.get(key)
+    if isinstance(val, list):
+        for p in val:
+            if p not in cur_plugins:
+                cur_plugins.append(p)
+cur.pop("plugin", None)
+for p in tpl.get("plugins", []):
     if p not in cur_plugins:
         cur_plugins.append(p)
-cur["plugin"] = cur_plugins
+cur["plugins"] = cur_plugins
 
 if "compaction" in tpl:
     comp = cur.get("compaction") if isinstance(cur.get("compaction"), dict) else {}
@@ -387,9 +419,7 @@ PY
       cp -R "$skill_dir" "$HOME/.config/opencode/skills/$name"
     done
 
-    if [[ "$DO_CODEX" == "false" && ! -d "$HOME/.agents/skills/impeccable" ]]; then
-      run_impeccable_install "opencode"
-    fi
+    run_impeccable_install "opencode"
   fi
 }
 
