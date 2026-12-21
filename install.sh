@@ -26,7 +26,7 @@ Options:
   --codex          Codex CLI (~/.codex, ~/.agents/skills)
   --antigravity    Antigravity (~/.gemini/config)
   --opencode       OpenCode (~/.config/opencode)
-  --skip-external  Skip fetching upstream superpowers and impeccable
+  --skip-external  Skip fetching upstream superpowers, impeccable, and hyperframes
   -h, --help       Show this help
 EOF
 }
@@ -55,6 +55,35 @@ fi
 log() { printf '\n==> %s\n' "$*"; }
 
 CHROME_MCP_BIN="$HOME/.local/bin/chrome-mcp"
+HYPERFRAMES_PLUGIN_URL="https://github.com/heygen-com/hyperframes/releases/latest/download/hyperframes-agent-plugin.zip"
+HYPERFRAMES_CACHE_DIR=""
+
+cleanup_tmp() {
+  [[ -n "$HYPERFRAMES_CACHE_DIR" ]] && rm -rf "$HYPERFRAMES_CACHE_DIR"
+}
+trap cleanup_tmp EXIT
+
+# Скачивает и распаковывает release-архив плагина HyperFrames один раз за запуск скрипта.
+fetch_hyperframes_plugin() {
+  if [[ -n "$HYPERFRAMES_CACHE_DIR" && -d "$HYPERFRAMES_CACHE_DIR/hyperframes" ]]; then
+    return 0
+  fi
+
+  log "Fetching HyperFrames plugin ($HYPERFRAMES_PLUGIN_URL)"
+  HYPERFRAMES_CACHE_DIR="$(mktemp -d)"
+  curl -fsSL "$HYPERFRAMES_PLUGIN_URL" -o "$HYPERFRAMES_CACHE_DIR/hyperframes-agent-plugin.zip"
+  python3 - "$HYPERFRAMES_CACHE_DIR/hyperframes-agent-plugin.zip" "$HYPERFRAMES_CACHE_DIR" <<'PY'
+import os, sys, zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as zf:
+    dst = sys.argv[2]
+    zf.extractall(dst)
+    for info in zf.infolist():
+        mode = info.external_attr >> 16
+        if mode and not info.is_dir():
+            os.chmod(os.path.join(dst, info.filename), mode & 0o777)
+PY
+}
 
 install_chrome_mcp() {
   log "Installing chrome-mcp ($CHROME_MCP_BIN)"
@@ -193,8 +222,10 @@ PY
     if command -v claude >/dev/null 2>&1; then
       claude plugin marketplace add obra/superpowers-marketplace 2>/dev/null || true
       claude plugin install superpowers@claude-plugins-official --scope user 2>/dev/null || true
+      claude plugin marketplace add heygen-com/hyperframes 2>/dev/null || true
+      claude plugin install hyperframes@hyperframes --scope user 2>/dev/null || true
     else
-      echo "WARN: claude CLI not found on PATH; enable superpowers@claude-plugins-official after installing Claude Code" >&2
+      echo "WARN: claude CLI not found on PATH; enable superpowers@claude-plugins-official and hyperframes@hyperframes after installing Claude Code" >&2
     fi
     run_impeccable_install "claude"
   fi
@@ -266,6 +297,11 @@ PY
     rm -rf "$tmp_sp"
     trap - RETURN
 
+    fetch_hyperframes_plugin
+    rm -rf "$HOME/.agents/skills/hyperframes"
+    mkdir -p "$HOME/.agents/skills/hyperframes"
+    cp -R "$HYPERFRAMES_CACHE_DIR/hyperframes/skills/." "$HOME/.agents/skills/hyperframes/"
+
     run_impeccable_install "codex"
   fi
 }
@@ -289,6 +325,10 @@ install_antigravity() {
     fi
     mkdir -p "$sp_dir/rules"
     cp "$REPO_DIR/antigravity/superpowers-rules-AGENTS.md" "$sp_dir/rules/AGENTS.md"
+
+    fetch_hyperframes_plugin
+    rm -rf "$HOME/.gemini/config/plugins/hyperframes"
+    cp -R "$HYPERFRAMES_CACHE_DIR/hyperframes" "$HOME/.gemini/config/plugins/hyperframes"
 
     run_impeccable_install "antigravity"
   fi
@@ -337,6 +377,16 @@ PY
   register_chrome_mcp opencode "$HOME/.config/opencode/opencode.json"
 
   if [[ "$SKIP_EXTERNAL" == "false" ]]; then
+    fetch_hyperframes_plugin
+    mkdir -p "$HOME/.config/opencode/skills"
+    for skill_dir in "$HYPERFRAMES_CACHE_DIR/hyperframes/skills"/*; do
+      [[ -d "$skill_dir" && -f "$skill_dir/SKILL.md" ]] || continue
+      local name
+      name="$(basename "$skill_dir")"
+      rm -rf "$HOME/.config/opencode/skills/$name"
+      cp -R "$skill_dir" "$HOME/.config/opencode/skills/$name"
+    done
+
     if [[ "$DO_CODEX" == "false" && ! -d "$HOME/.agents/skills/impeccable" ]]; then
       run_impeccable_install "opencode"
     fi
