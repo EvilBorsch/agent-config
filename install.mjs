@@ -261,6 +261,18 @@ async function installClaude() {
       fs.rmSync(path.join(claudeDir, "skills", "superpowers"), { recursive: true, force: true });
       fs.rmSync(path.join(claudeDir, "skills", "remotion"), { recursive: true, force: true });
       fs.rmSync(path.join(claudeDir, "skills", "impeccable"), { recursive: true, force: true });
+
+      // Хуки standalone-скилла impeccable указывают на удалённый файл, у плагина есть свои.
+      const settings = readJsonOrEmpty(dstPath);
+      const isStale = (hook) => (hook.command ?? "").replace(/\\/g, "/").includes("/.claude/skills/impeccable/scripts/");
+      for (const [event, groups] of Object.entries(settings.hooks ?? {})) {
+        const kept = groups
+          .map((group) => ({ ...group, hooks: group.hooks.filter((hook) => !isStale(hook)) }))
+          .filter((group) => group.hooks.length > 0);
+        if (kept.length > 0) settings.hooks[event] = kept;
+        else delete settings.hooks[event];
+      }
+      writeJson(dstPath, settings);
     } else {
       console.warn("WARN: claude CLI not found on PATH; enable plugins after installing Claude Code");
       runImpeccableInstall("claude");
@@ -427,6 +439,12 @@ async function installAntigravity() {
 
     if (hasAgy && run("agy", ["plugin", "install", "https://github.com/pbakaus/impeccable"]).status === 0) {
       fs.rmSync(path.join(skillsDir, "impeccable"), { recursive: true, force: true });
+      // agy не подключает хуки плагина, поэтому хук прежней установки переводим на файл из плагина.
+      const agyHooks = path.join(cfgDir, "hooks.json");
+      if (fs.existsSync(agyHooks)) {
+        const text = fs.readFileSync(agyHooks, "utf8");
+        fs.writeFileSync(agyHooks, text.replace(/([\\/]+)skills\1impeccable\1scripts\1/g, "$1plugins$1impeccable$1skill$1scripts$1"), "utf8");
+      }
     } else {
       runImpeccableInstall("antigravity");
     }

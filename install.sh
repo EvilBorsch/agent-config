@@ -246,6 +246,26 @@ PY
       install_claude_plugin pbakaus/impeccable impeccable@impeccable
       # Удаляем старые standalone-скиллы, чтобы не дублировались с плагинами.
       rm -rf "$HOME/.claude/skills/superpowers" "$HOME/.claude/skills/remotion" "$HOME/.claude/skills/impeccable"
+      # Хуки standalone-скилла impeccable указывают на удалённый файл, у плагина есть свои.
+      python3 - "$HOME/.claude/settings.json" <<'PY'
+import json, sys
+
+path = sys.argv[1]
+with open(path, "r", encoding="utf-8") as f:
+    settings = json.load(f)
+
+hooks = settings.get("hooks", {})
+for event, groups in list(hooks.items()):
+    for group in groups:
+        group["hooks"] = [h for h in group["hooks"] if "/.claude/skills/impeccable/scripts/" not in h.get("command", "")]
+    hooks[event] = [group for group in groups if group["hooks"]]
+    if not hooks[event]:
+        del hooks[event]
+
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(settings, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+PY
     else
       echo "WARN: claude CLI not found on PATH; enable superpowers@superpowers-marketplace, remotion@remotion, and impeccable@impeccable after installing Claude Code" >&2
       run_impeccable_install "claude"
@@ -385,6 +405,12 @@ install_antigravity() {
 
     if [[ "$has_agy" == "true" ]] && agy plugin install https://github.com/pbakaus/impeccable; then
       rm -rf "$HOME/.gemini/config/skills/impeccable"
+      # agy не подключает хуки плагина, поэтому хук прежней установки переводим на файл из плагина.
+      local agy_hooks="$HOME/.gemini/config/hooks.json"
+      if [[ -f "$agy_hooks" ]]; then
+        sed -i.bak 's|/skills/impeccable/scripts/|/plugins/impeccable/skill/scripts/|g' "$agy_hooks"
+        rm "$agy_hooks.bak"
+      fi
     else
       run_impeccable_install "antigravity"
     fi
