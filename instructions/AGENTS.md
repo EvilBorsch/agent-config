@@ -9,6 +9,7 @@ Priorities:
 * Write tests that reflect **business logic**, preferably at the module level: a test should verify a business scenario end-to-end through the module, not a tiny function in isolation. A good example is a test of the usecase layer with mocks (via a mocking library) only for the layers that depend on external systems (connectors, repositories), driven by real business examples and corner cases. A test of a large module built the same way is equally good.
 * TDD applies at the usecase/module level: the first failing test is a business scenario through the usecase with mocked external boundaries. Do not write per-function tests just to satisfy TDD; "every new function has a test" is replaced by "every business scenario has a test".
 * In `writing-plans`, size tasks so that each task's failing test is a usecase-level scenario.
+* **Mock outputs must be as close as possible to what the service really receives from that dependency in that situation**: the same structure, realistic values and real error texts, not a simplified stub.
 * Mocks: `mockery` where the repo already uses it (config in `.mockery.yaml`, generation via `go generate`), assertions via `testify`. Do not hand-write mocks; if an interface has no mock yet, add it to `.mockery.yaml` and regenerate.
 
 Code style requirements:
