@@ -9,12 +9,6 @@ allowed-tools: "*"
 
 Apply the following instructions when this skill is invoked for a review task.
 
-## Arguments
-
-The user invoked this with: $ARGUMENTS
-
-If arguments are provided, treat them as the review scope or additional review instructions.
-
 ## Reviews dispatched by another agent
 
 This skill applies inside every code review, including when you are a subagent or delegate and your prompt already contains a full review template (for example, superpowers task review, final review or re-review). The prompt and this skill work together:
