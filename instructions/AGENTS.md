@@ -46,9 +46,8 @@ Git / workflow restrictions:
 
 Subagents:
 
-* Spawning subagents is **allowed** — for parallel investigation, fresh-context code review, and document review.
-* **Code quality outranks token cost.** Never trade quality for cheapness: do not skip a review stage, do not shrink context, and ignore `subagent-driven-development`'s "use the least powerful model" advice — pick the model the job deserves.
-* Subagents inherit every rule in this file.
+* **Subagents run on the same model as the current session**, unless I ask for another one. This overrides the "Model Selection" section of `superpowers:subagent-driven-development`, which picks cheaper models for implementers and reviewers.
+* **Code quality outranks token cost**: do not skip a review stage or shrink context to save tokens.
 
 Superpowers specs and plans:
 
