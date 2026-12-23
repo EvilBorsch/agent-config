@@ -39,19 +39,15 @@ Comments:
 
 Git / workflow restrictions:
 
-* **Do not commit or push anything.**
-* **Do not create or switch branches or git worktrees.**
-* **Do not merge, pull, rebase, stash, or create pull requests.**
-* **Do not interact with remote `origin` in any way.**
-* **Always stage new files you create in a repository with `git add -- <explicit file paths>`; no separate approval is required.** Stage only those new files, never unrelated changes or ignored files.
-* Perform all other git actions only if I explicitly request that exact git action. Staging new files does not authorize commits, pushes, or any other git actions.
-* Assume all work is local only.
+* **Do not commit or push anything** unless I explicitly request it.
+* All other git actions are allowed without separate approval: fetch, pull, merge, rebase, stash, creating and switching branches and worktrees, and so on.
+* Always stage new files you create in a repository with `git add -- <explicit file paths>`. Stage only those new files, never unrelated changes or ignored files.
 
 Subagents:
 
 * Spawning subagents is **allowed** — for parallel investigation, fresh-context code review, and document review.
 * **Code quality outranks token cost.** Never trade quality for cheapness: do not skip a review stage, do not shrink context, and ignore `subagent-driven-development`'s "use the least powerful model" advice — pick the model the job deserves.
-* Subagents inherit every rule in this file. In particular they **must not commit, push, or create branches or worktrees**.
+* Subagents inherit every rule in this file. In particular they **must not commit or push**.
 * In `superpowers:subagent-driven-development`: drop the "Commit your work" step from the implementer prompt. The implementer reports changed files instead.
 * Give the code quality reviewer the working-tree diff (`git diff`, `git status --short`) instead of `BASE_SHA`/`HEAD_SHA`.
 
