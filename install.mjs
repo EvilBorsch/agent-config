@@ -10,8 +10,8 @@ const REPO_DIR = path.dirname(fileURLToPath(import.meta.url));
 const HOME = os.homedir();
 const IS_WIN = process.platform === "win32";
 const CHROME_MCP_BIN = path.join(HOME, ".local", "bin", IS_WIN ? "chrome-mcp.cmd" : "chrome-mcp");
-const HYPERFRAMES_PLUGIN_URL =
-  "https://github.com/heygen-com/hyperframes/releases/latest/download/hyperframes-agent-plugin.zip";
+const REMOTION_SKILLS_REPO = "https://github.com/remotion-dev/skills.git";
+const REMOTION_AGY_PLUGIN_REPO = "https://github.com/remotion-dev/antigravity-plugin";
 
 let doClaude = false;
 let doCodex = false;
@@ -35,7 +35,7 @@ Options:
   --codex          Codex CLI (~/.codex, ~/.agents/skills)
   --antigravity    Antigravity (~/.gemini/config)
   --opencode       OpenCode (~/.config/opencode)
-  --skip-external  Skip fetching upstream superpowers, impeccable, and hyperframes
+  --skip-external  Skip fetching upstream superpowers, impeccable, remotion, and rea
   -h, --help       Show this help`);
 }
 
@@ -84,7 +84,7 @@ function hasCommand(cmd) {
 }
 
 function run(cmd, args, opts = {}) {
-  if (IS_WIN && (cmd === "npx" || cmd === "npm")) {
+  if (IS_WIN && ["npx", "npm", "rea", "impeccable"].includes(cmd)) {
     return spawnSync("cmd.exe", ["/d", "/s", "/c", `${cmd}.cmd`, ...args], {
       stdio: opts.silent ? "ignore" : "inherit",
       ...opts,
@@ -165,33 +165,35 @@ function registerChromeMcp(format, configPath) {
   writeJson(configPath, cur);
 }
 
-let hyperframesCacheDir = null;
+let remotionSkillsCacheDir = null;
 
-async function fetchHyperframesPlugin() {
-  if (hyperframesCacheDir && fs.existsSync(path.join(hyperframesCacheDir, "hyperframes"))) {
-    return hyperframesCacheDir;
+function fetchRemotionSkills() {
+  if (remotionSkillsCacheDir && fs.existsSync(path.join(remotionSkillsCacheDir, "skills"))) {
+    return remotionSkillsCacheDir;
   }
 
-  log(`Fetching HyperFrames plugin (${HYPERFRAMES_PLUGIN_URL})`);
-  hyperframesCacheDir = fs.mkdtempSync(path.join(os.tmpdir(), "hyperframes-"));
-  const zipPath = path.join(hyperframesCacheDir, "hyperframes-agent-plugin.zip");
-  const res = await fetch(HYPERFRAMES_PLUGIN_URL);
-  if (!res.ok) throw new Error(`Failed to download HyperFrames zip: HTTP ${res.status}`);
-  fs.writeFileSync(zipPath, Buffer.from(await res.arrayBuffer()));
+  log(`Fetching Remotion skills (${REMOTION_SKILLS_REPO})`);
+  remotionSkillsCacheDir = fs.mkdtempSync(path.join(os.tmpdir(), "remotion-skills-"));
+  runOrThrow("git", ["clone", "--depth", "1", REMOTION_SKILLS_REPO, remotionSkillsCacheDir]);
+  return remotionSkillsCacheDir;
+}
 
-  if (IS_WIN) {
-    runOrThrow("powershell", [
-      "-NoProfile",
-      "-Command",
-      `Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${hyperframesCacheDir.replace(/'/g, "''")}' -Force`,
-    ]);
-  } else if (hasCommand("unzip")) {
-    runOrThrow("unzip", ["-q", "-o", zipPath, "-d", hyperframesCacheDir]);
+let reaUpdated = false;
+
+function runReaSetup(client) {
+  if (!reaUpdated && hasCommand("npm")) {
+    log("Installing/updating rea-agents@latest");
+    run("npm", ["install", "--global", "rea-agents@latest"]);
+    reaUpdated = true;
+  }
+
+  if (hasCommand("rea")) {
+    run("rea", ["setup", "--yes", "--client", client]);
+  } else if (hasCommand("npx")) {
+    run("npx", ["-y", "rea-agents@latest", "setup", "--yes", "--client", client]);
   } else {
-    runOrThrow("tar", ["-xf", zipPath, "-C", hyperframesCacheDir]);
+    console.warn(`WARN: neither rea nor npx found; install rea-agents and run 'rea setup --yes --client ${client}' manually`);
   }
-
-  return hyperframesCacheDir;
 }
 
 function runImpeccableInstall(providers) {
@@ -247,17 +249,18 @@ async function installClaude() {
       run("claude", ["plugin", "marketplace", "add", "obra/superpowers-marketplace"]);
       run("claude", ["plugin", "install", "superpowers@superpowers-marketplace", "--scope", "user"]);
       run("claude", ["plugin", "uninstall", "superpowers@claude-plugins-official", "--scope", "user"], { silent: true });
-      run("claude", ["plugin", "marketplace", "add", "heygen-com/hyperframes"]);
-      run("claude", ["plugin", "install", "hyperframes@hyperframes", "--scope", "user"]);
+      run("claude", ["plugin", "marketplace", "add", "remotion-dev/claude-code-plugin"]);
+      run("claude", ["plugin", "install", "remotion@remotion", "--scope", "user"]);
       run("claude", ["plugin", "marketplace", "add", "pbakaus/impeccable"]);
       run("claude", ["plugin", "install", "impeccable@impeccable", "--scope", "user"]);
       fs.rmSync(path.join(claudeDir, "skills", "superpowers"), { recursive: true, force: true });
-      fs.rmSync(path.join(claudeDir, "skills", "hyperframes"), { recursive: true, force: true });
+      fs.rmSync(path.join(claudeDir, "skills", "remotion"), { recursive: true, force: true });
       fs.rmSync(path.join(claudeDir, "skills", "impeccable"), { recursive: true, force: true });
     } else {
       console.warn("WARN: claude CLI not found on PATH; enable plugins after installing Claude Code");
       runImpeccableInstall("claude");
     }
+    runReaSetup("claude_code");
   }
 
   if (hasCommand("claude")) {
@@ -271,6 +274,17 @@ async function installClaude() {
 function resolveCodexBinary() {
   if (hasCommand("codex")) return "codex";
   if (IS_WIN) {
+    // WindowsApps закрыт для readdirSync, поэтому путь берем через Get-AppxPackage.
+    const appx = spawnSync(
+      "powershell",
+      ["-NoProfile", "-Command", "(Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1 -ExpandProperty InstallLocation)"],
+      { encoding: "utf8" },
+    );
+    const installDir = appx.status === 0 ? appx.stdout.trim() : "";
+    if (installDir) {
+      const candidate = path.join(installDir, "app", "resources", "codex.exe");
+      if (fs.existsSync(candidate)) return candidate;
+    }
     const winApps = path.join(process.env.ProgramFiles || "C:\\Program Files", "WindowsApps");
     try {
       const dirs = fs
@@ -322,10 +336,10 @@ async function installCodex() {
 
   if (!skipExternal) {
     let spViaPlugin = false;
-    let hfViaPlugin = false;
+    let remotionViaPlugin = false;
     const codexBin = resolveCodexBinary();
     if (codexBin) {
-      // Ставим свежие плагины напрямую из Git-маркетплейсов и удаляем старые curated-дубли.
+      // Ставим свежие плагины и удаляем старые curated-дубли superpowers.
       run(codexBin, ["plugin", "marketplace", "add", "obra/superpowers"], { silent: true });
       run(codexBin, ["plugin", "marketplace", "upgrade", "superpowers-dev"], { silent: true });
       if (run(codexBin, ["plugin", "add", "superpowers@superpowers-dev"], { silent: true }).status === 0) {
@@ -339,11 +353,9 @@ async function installCodex() {
         ]);
       }
 
-      run(codexBin, ["plugin", "marketplace", "add", "heygen-com/hyperframes"], { silent: true });
-      run(codexBin, ["plugin", "marketplace", "upgrade", "hyperframes"], { silent: true });
-      if (run(codexBin, ["plugin", "add", "hyperframes@hyperframes"], { silent: true }).status === 0) {
-        hfViaPlugin = true;
-        fs.rmSync(path.join(skillsDir, "hyperframes"), { recursive: true, force: true });
+      if (run(codexBin, ["plugin", "add", "remotion@openai-curated"], { silent: true }).status === 0) {
+        remotionViaPlugin = true;
+        fs.rmSync(path.join(skillsDir, "remotion"), { recursive: true, force: true });
       }
     }
 
@@ -357,12 +369,13 @@ async function installCodex() {
       }
     }
 
-    if (!hfViaPlugin) {
-      const hfCache = await fetchHyperframesPlugin();
-      copyDirClean(path.join(hfCache, "hyperframes", "skills"), path.join(skillsDir, "hyperframes"));
+    if (!remotionViaPlugin) {
+      const remotionCache = fetchRemotionSkills();
+      copyDirClean(path.join(remotionCache, "skills"), path.join(skillsDir, "remotion"));
     }
 
     runImpeccableInstall("codex");
+    runReaSetup("codex");
   }
 }
 
@@ -395,12 +408,16 @@ async function installAntigravity() {
       fs.rmSync(path.join(skillsDir, "superpowers"), { recursive: true, force: true });
     }
 
-    if (hasAgy && run("agy", ["plugin", "install", "https://github.com/heygen-com/hyperframes"]).status === 0) {
-      fs.rmSync(path.join(skillsDir, "hyperframes"), { recursive: true, force: true });
+    const remotionDir = path.join(pluginsDir, "remotion");
+    if (hasAgy && run("agy", ["plugin", "install", REMOTION_AGY_PLUGIN_REPO]).status === 0) {
+      fs.rmSync(path.join(skillsDir, "remotion"), { recursive: true, force: true });
+    } else if (fs.existsSync(path.join(remotionDir, ".git"))) {
+      run("git", ["-C", remotionDir, "pull", "--ff-only"]);
+      fs.rmSync(path.join(skillsDir, "remotion"), { recursive: true, force: true });
     } else {
-      const hfCache = await fetchHyperframesPlugin();
-      copyDirClean(path.join(hfCache, "hyperframes"), path.join(pluginsDir, "hyperframes"));
-      fs.rmSync(path.join(skillsDir, "hyperframes"), { recursive: true, force: true });
+      fs.rmSync(remotionDir, { recursive: true, force: true });
+      runOrThrow("git", ["clone", "--depth", "1", `${REMOTION_AGY_PLUGIN_REPO}.git`, remotionDir]);
+      fs.rmSync(path.join(skillsDir, "remotion"), { recursive: true, force: true });
     }
 
     if (hasAgy && run("agy", ["plugin", "install", "https://github.com/pbakaus/impeccable"]).status === 0) {
@@ -408,6 +425,8 @@ async function installAntigravity() {
     } else {
       runImpeccableInstall("antigravity");
     }
+
+    runReaSetup("antigravity");
   }
 }
 
@@ -459,17 +478,18 @@ async function installOpencode() {
       run("opencode", ["plugin", "update"], { silent: true });
     }
 
-    const hfCache = await fetchHyperframesPlugin();
+    const remotionCache = fetchRemotionSkills();
     fs.mkdirSync(skillsDir, { recursive: true });
-    const hfSkillsRoot = path.join(hfCache, "hyperframes", "skills");
-    for (const entry of fs.readdirSync(hfSkillsRoot, { withFileTypes: true })) {
+    const remotionSkillsRoot = path.join(remotionCache, "skills");
+    for (const entry of fs.readdirSync(remotionSkillsRoot, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
-      const srcSkill = path.join(hfSkillsRoot, entry.name);
+      const srcSkill = path.join(remotionSkillsRoot, entry.name);
       if (!fs.existsSync(path.join(srcSkill, "SKILL.md"))) continue;
       copyDirClean(srcSkill, path.join(skillsDir, entry.name));
     }
 
     runImpeccableInstall("opencode");
+    runReaSetup("opencode");
   }
 }
 
@@ -482,5 +502,5 @@ try {
   if (doOpencode) await installOpencode();
   log("Done!");
 } finally {
-  if (hyperframesCacheDir) fs.rmSync(hyperframesCacheDir, { recursive: true, force: true });
+  if (remotionSkillsCacheDir) fs.rmSync(remotionSkillsCacheDir, { recursive: true, force: true });
 }

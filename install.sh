@@ -26,7 +26,7 @@ Options:
   --codex          Codex CLI (~/.codex, ~/.agents/skills)
   --antigravity    Antigravity (~/.gemini/config)
   --opencode       OpenCode (~/.config/opencode)
-  --skip-external  Skip fetching upstream superpowers, impeccable, and hyperframes
+  --skip-external  Skip fetching upstream superpowers, impeccable, remotion, and rea
   -h, --help       Show this help
 EOF
 }
@@ -55,34 +55,25 @@ fi
 log() { printf '\n==> %s\n' "$*"; }
 
 CHROME_MCP_BIN="$HOME/.local/bin/chrome-mcp"
-HYPERFRAMES_PLUGIN_URL="https://github.com/heygen-com/hyperframes/releases/latest/download/hyperframes-agent-plugin.zip"
-HYPERFRAMES_CACHE_DIR=""
+REMOTION_SKILLS_REPO="https://github.com/remotion-dev/skills.git"
+REMOTION_AGY_PLUGIN_REPO="https://github.com/remotion-dev/antigravity-plugin"
+REMOTION_SKILLS_CACHE_DIR=""
+REA_UPDATED=false
 
 cleanup_tmp() {
-  [[ -n "$HYPERFRAMES_CACHE_DIR" ]] && rm -rf "$HYPERFRAMES_CACHE_DIR"
+  [[ -n "$REMOTION_SKILLS_CACHE_DIR" ]] && rm -rf "$REMOTION_SKILLS_CACHE_DIR"
 }
 trap cleanup_tmp EXIT
 
-# Скачивает и распаковывает release-архив плагина HyperFrames один раз за запуск скрипта.
-fetch_hyperframes_plugin() {
-  if [[ -n "$HYPERFRAMES_CACHE_DIR" && -d "$HYPERFRAMES_CACHE_DIR/hyperframes" ]]; then
+# Клонирует репозиторий скиллов Remotion один раз за запуск скрипта.
+fetch_remotion_skills() {
+  if [[ -n "$REMOTION_SKILLS_CACHE_DIR" && -d "$REMOTION_SKILLS_CACHE_DIR/skills" ]]; then
     return 0
   fi
 
-  log "Fetching HyperFrames plugin ($HYPERFRAMES_PLUGIN_URL)"
-  HYPERFRAMES_CACHE_DIR="$(mktemp -d)"
-  curl -fsSL "$HYPERFRAMES_PLUGIN_URL" -o "$HYPERFRAMES_CACHE_DIR/hyperframes-agent-plugin.zip"
-  python3 - "$HYPERFRAMES_CACHE_DIR/hyperframes-agent-plugin.zip" "$HYPERFRAMES_CACHE_DIR" <<'PY'
-import os, sys, zipfile
-
-with zipfile.ZipFile(sys.argv[1]) as zf:
-    dst = sys.argv[2]
-    zf.extractall(dst)
-    for info in zf.infolist():
-        mode = info.external_attr >> 16
-        if mode and not info.is_dir():
-            os.chmod(os.path.join(dst, info.filename), mode & 0o777)
-PY
+  log "Fetching Remotion skills ($REMOTION_SKILLS_REPO)"
+  REMOTION_SKILLS_CACHE_DIR="$(mktemp -d)"
+  git clone --depth 1 "$REMOTION_SKILLS_REPO" "$REMOTION_SKILLS_CACHE_DIR"
 }
 
 install_chrome_mcp() {
@@ -167,6 +158,23 @@ copy_shared_skills() {
   done
 }
 
+run_rea_setup() {
+  local client="$1"
+  if [[ "$REA_UPDATED" == "false" ]] && command -v npm >/dev/null 2>&1; then
+    log "Installing/updating rea-agents@latest"
+    npm install --global rea-agents@latest || true
+    REA_UPDATED=true
+  fi
+
+  if command -v rea >/dev/null 2>&1; then
+    rea setup --yes --client "$client" || true
+  elif command -v npx >/dev/null 2>&1; then
+    npx -y rea-agents@latest setup --yes --client "$client" || true
+  else
+    echo "WARN: neither rea nor npx found; install rea-agents and run 'rea setup --yes --client $client' manually" >&2
+  fi
+}
+
 run_impeccable_install() {
   local providers="$1"
   if command -v npx >/dev/null 2>&1; then
@@ -224,16 +232,17 @@ PY
       claude plugin marketplace add obra/superpowers-marketplace 2>/dev/null || true
       claude plugin install superpowers@superpowers-marketplace --scope user 2>/dev/null || true
       claude plugin uninstall superpowers@claude-plugins-official --scope user 2>/dev/null || true
-      claude plugin marketplace add heygen-com/hyperframes 2>/dev/null || true
-      claude plugin install hyperframes@hyperframes --scope user 2>/dev/null || true
+      claude plugin marketplace add remotion-dev/claude-code-plugin 2>/dev/null || true
+      claude plugin install remotion@remotion --scope user 2>/dev/null || true
       claude plugin marketplace add pbakaus/impeccable 2>/dev/null || true
       claude plugin install impeccable@impeccable --scope user 2>/dev/null || true
       # Удаляем старые standalone-скиллы, чтобы не дублировались с плагинами.
-      rm -rf "$HOME/.claude/skills/superpowers" "$HOME/.claude/skills/hyperframes" "$HOME/.claude/skills/impeccable"
+      rm -rf "$HOME/.claude/skills/superpowers" "$HOME/.claude/skills/remotion" "$HOME/.claude/skills/impeccable"
     else
-      echo "WARN: claude CLI not found on PATH; enable superpowers@superpowers-marketplace, hyperframes@hyperframes, and impeccable@impeccable after installing Claude Code" >&2
+      echo "WARN: claude CLI not found on PATH; enable superpowers@superpowers-marketplace, remotion@remotion, and impeccable@impeccable after installing Claude Code" >&2
       run_impeccable_install "claude"
     fi
+    run_rea_setup "claude_code"
   fi
 
   if command -v claude >/dev/null 2>&1; then
@@ -271,7 +280,7 @@ install_codex() {
 
   if [[ "$SKIP_EXTERNAL" == "false" ]]; then
     local sp_via_plugin=false
-    local hf_via_plugin=false
+    local remotion_via_plugin=false
     local codex_bin=""
     codex_bin="$(resolve_codex_bin || true)"
     if [[ -n "$codex_bin" ]]; then
@@ -296,11 +305,9 @@ with open(p, "w", encoding="utf-8") as f:
     f.write(text)
 PY
       fi
-      "$codex_bin" plugin marketplace add heygen-com/hyperframes >/dev/null 2>&1 || true
-      "$codex_bin" plugin marketplace upgrade hyperframes >/dev/null 2>&1 || true
-      if "$codex_bin" plugin add hyperframes@hyperframes >/dev/null 2>&1; then
-        hf_via_plugin=true
-        rm -rf "$HOME/.agents/skills/hyperframes"
+      if "$codex_bin" plugin add remotion@openai-curated >/dev/null 2>&1; then
+        remotion_via_plugin=true
+        rm -rf "$HOME/.agents/skills/remotion"
       fi
     fi
 
@@ -316,14 +323,15 @@ PY
       trap - RETURN
     fi
 
-    if [[ "$hf_via_plugin" == "false" ]]; then
-      fetch_hyperframes_plugin
-      rm -rf "$HOME/.agents/skills/hyperframes"
-      mkdir -p "$HOME/.agents/skills/hyperframes"
-      cp -R "$HYPERFRAMES_CACHE_DIR/hyperframes/skills/." "$HOME/.agents/skills/hyperframes/"
+    if [[ "$remotion_via_plugin" == "false" ]]; then
+      fetch_remotion_skills
+      rm -rf "$HOME/.agents/skills/remotion"
+      mkdir -p "$HOME/.agents/skills/remotion"
+      cp -R "$REMOTION_SKILLS_CACHE_DIR/skills/." "$HOME/.agents/skills/remotion/"
     fi
 
     run_impeccable_install "codex"
+    run_rea_setup "codex"
   fi
 }
 
@@ -355,13 +363,16 @@ install_antigravity() {
       rm -rf "$HOME/.gemini/config/skills/superpowers"
     fi
 
-    if [[ "$has_agy" == "true" ]] && agy plugin install https://github.com/heygen-com/hyperframes; then
-      rm -rf "$HOME/.gemini/config/skills/hyperframes"
+    local remotion_dir="$HOME/.gemini/config/plugins/remotion"
+    if [[ "$has_agy" == "true" ]] && agy plugin install "$REMOTION_AGY_PLUGIN_REPO"; then
+      rm -rf "$HOME/.gemini/config/skills/remotion"
+    elif [[ -d "$remotion_dir/.git" ]]; then
+      git -C "$remotion_dir" pull --ff-only || true
+      rm -rf "$HOME/.gemini/config/skills/remotion"
     else
-      fetch_hyperframes_plugin
-      rm -rf "$HOME/.gemini/config/plugins/hyperframes"
-      cp -R "$HYPERFRAMES_CACHE_DIR/hyperframes" "$HOME/.gemini/config/plugins/hyperframes"
-      rm -rf "$HOME/.gemini/config/skills/hyperframes"
+      rm -rf "$remotion_dir"
+      git clone --depth 1 "${REMOTION_AGY_PLUGIN_REPO}.git" "$remotion_dir"
+      rm -rf "$HOME/.gemini/config/skills/remotion"
     fi
 
     if [[ "$has_agy" == "true" ]] && agy plugin install https://github.com/pbakaus/impeccable; then
@@ -369,6 +380,8 @@ install_antigravity() {
     else
       run_impeccable_install "antigravity"
     fi
+
+    run_rea_setup "antigravity"
   fi
 }
 
@@ -431,9 +444,9 @@ PY
       opencode plugin update >/dev/null 2>&1 || true
     fi
 
-    fetch_hyperframes_plugin
+    fetch_remotion_skills
     mkdir -p "$HOME/.config/opencode/skills"
-    for skill_dir in "$HYPERFRAMES_CACHE_DIR/hyperframes/skills"/*; do
+    for skill_dir in "$REMOTION_SKILLS_CACHE_DIR/skills"/*; do
       [[ -d "$skill_dir" && -f "$skill_dir/SKILL.md" ]] || continue
       local name
       name="$(basename "$skill_dir")"
@@ -442,6 +455,7 @@ PY
     done
 
     run_impeccable_install "opencode"
+    run_rea_setup "opencode"
   fi
 }
 

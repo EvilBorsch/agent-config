@@ -9,7 +9,7 @@ Each CLI target is completely independent — installing one never creates or mo
 ```text
 ├── instructions/AGENTS.md               # Single global instructions file (shared by all CLIs)
 ├── skills/                              # Single source of truth for custom skills (shared by all CLIs)
-│   └── code-review/SKILL.md             # Read-only Go PR/branch review skill
+│   └── code-review/SKILL.md             # Read-only PR/branch/diff code review skill
 ├── claude/settings.template.json        # Claude Code settings
 ├── codex/config.snippet.toml            # Codex CLI preferences & plugin overrides
 ├── antigravity/superpowers-rules-AGENTS.md  # Antigravity tool-mapping rule for superpowers
@@ -24,12 +24,12 @@ Each CLI target is completely independent — installing one never creates or mo
 
 | CLI | Instructions | Shared skills (`skills/*`) | External bundles | CLI config |
 | :--- | :--- | :--- | :--- | :--- |
-| **Claude Code** | `~/.claude/CLAUDE.md` | `~/.claude/skills/` | `superpowers@superpowers-marketplace`, `hyperframes@hyperframes`, `impeccable@impeccable` | `~/.claude/settings.json` |
-| **Codex CLI** | `~/.codex/AGENTS.md` | `~/.agents/skills/` | `superpowers@superpowers-dev` & `hyperframes@hyperframes` plugins (fallback → `~/.agents/skills/`), `impeccable` | `~/.codex/config.toml` |
-| **Antigravity** | `~/.gemini/config/AGENTS.md` | `~/.gemini/config/skills/` | `superpowers`, `hyperframes`, `impeccable` via `agy plugin install` | `superpowers/rules/AGENTS.md` |
-| **OpenCode** | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/skills/` | `superpowers` (`opencode plugin add` + v2 `plugins`), `hyperframes` & `impeccable` skills | `~/.config/opencode/opencode.json` |
+| **Claude Code** | `~/.claude/CLAUDE.md` | `~/.claude/skills/` | `superpowers@superpowers-marketplace`, `remotion@remotion`, `impeccable@impeccable`, `rea` (`rea-agents` MCP + skill) | `~/.claude/settings.json` |
+| **Codex CLI** | `~/.codex/AGENTS.md` | `~/.agents/skills/` | `superpowers@superpowers-dev` & `remotion@openai-curated` plugins (fallback → `~/.agents/skills/`), `impeccable`, `rea` (`rea-agents` MCP + skill) | `~/.codex/config.toml` |
+| **Antigravity** | `~/.gemini/config/AGENTS.md` | `~/.gemini/config/skills/` | `superpowers`, `remotion`, `impeccable` via `agy plugin install`, `rea` (`rea-agents` MCP + skill) | `superpowers/rules/AGENTS.md` |
+| **OpenCode** | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/skills/` | `superpowers` (`opencode plugin add` + v2 `plugins`), `remotion` & `impeccable` skills, `rea` (`rea-agents` MCP + skill) | `~/.config/opencode/opencode.json` |
 
-Every CLI also gets the `chrome` MCP server (see [Chrome for agents](#chrome-for-agents)). [HyperFrames](https://github.com/heygen-com/hyperframes) requires Node.js 22.19+ and FFmpeg for local preview/rendering.
+Every CLI also gets the `chrome` MCP server (see [Chrome for agents](#chrome-for-agents)) and [REA (`rea-agents`)](https://github.com/morluto/rea) MCP server + `reverse-engineer-anything` skill (via `npm install -g rea-agents@latest` and `rea setup --yes --client <client>`). [Remotion](https://www.remotion.dev/) is installed for programmatic video creation (requires Node.js for local studio/rendering).
 
 Secrets (including the Playwright Extension token), OAuth tokens, local/work providers, caches, and built-in skills are excluded. After install, sign in via each CLI's normal auth flow.
 
@@ -77,4 +77,15 @@ When asked to set up a machine using this repository:
 1. **Install only what was requested.** Pass explicit flags (e.g. `./install.sh --antigravity`). If no specific CLI was named, run `./install.sh --detected` or ask. Never touch directories of unrequested CLIs.
 2. **Antigravity prerequisite:** on a fresh machine, Google Antigravity requires [EvilBorsch/agfix](https://github.com/EvilBorsch/agfix) + VPN.
 3. **Keep machine-local overrides local:** if the user asks to tweak the installed `AGENTS.md` for a specific device (e.g. different git rules), edit only the installed file (e.g. `~/.gemini/config/AGENTS.md`), not `instructions/AGENTS.md` in git.
-4. **Verify after install:** check that the target CLI's `AGENTS.md` and `skills/` exist (for Antigravity, `agy plugin list` should show `superpowers` and `hyperframes`; for Claude Code, `claude plugin list` should show `superpowers`, `hyperframes`, and `impeccable`), and that `chrome` is listed by `claude mcp list` / `codex mcp list` / `opencode mcp list`.
+4. **HyperFrames → Remotion migration:** before installing or updating, check whether `hyperframes` is already installed on any target CLI (`agy plugin list`, `claude plugin list`, `~/.codex/config.toml`, `~/.agents/skills/hyperframes`, `~/.config/opencode/skills/hyperframes*`). If `hyperframes` is installed, **ask the user** to replace it with Remotion because Remotion is better, rather than silently removing it or leaving both installed side by side. If the user agrees, remove HyperFrames from the target CLIs:
+   - **Claude Code:** `claude plugin uninstall hyperframes@hyperframes --scope user`, remove `hyperframes` from `~/.claude/settings.json` (`enabledPlugins` and `extraKnownMarketplaces`), and remove `~/.claude/skills/hyperframes`.
+   - **Codex CLI:** `codex plugin remove hyperframes@hyperframes`, `codex plugin marketplace remove hyperframes`, remove `[plugins."hyperframes@hyperframes"]` and `[marketplaces.hyperframes]` from `~/.codex/config.toml`, and remove `~/.agents/skills/hyperframes`.
+   - **Antigravity:** `agy plugin uninstall hyperframes` (or remove `~/.gemini/config/plugins/hyperframes`) and remove `~/.gemini/config/skills/hyperframes`.
+   - **OpenCode:** remove the HyperFrames skill directories (`figma`, `hyperframes`, `hyperframes-cli`, `hyperframes-registry`, `media-use`, `remotion-to-hyperframes`, `reverse-any-video`, `slideshow`, `style-sampling`) from `~/.config/opencode/skills/`.
+5. **Verify after install across all target harnesses:** confirm that every component is installed correctly and is on the **latest version** in each target harness (no stale/duplicate skills or outdated plugins):
+   - **Instructions & shared skills:** `AGENTS.md` / `CLAUDE.md` and `skills/code-review/SKILL.md` exist and match the repo (preserving any intentional machine-local `AGENTS.md` overrides).
+   - **Claude Code:** `claude plugin list` shows `superpowers`, `remotion`, and `impeccable` enabled at latest versions (with no duplicate standalone dirs in `~/.claude/skills/`); `claude mcp list` shows `chrome` and `rea`.
+   - **Codex CLI:** `codex plugin list` / `~/.codex/config.toml` enables `superpowers@superpowers-dev` and `remotion@openai-curated` (latest); `~/.agents/skills/` contains `code-review`, `impeccable`, and `reverse-engineer-anything` (no duplicate `superpowers`/`remotion` dirs when plugins are active); `codex mcp list` / `config.toml` has `chrome` and `rea`.
+   - **Antigravity:** `agy plugin list` shows `superpowers`, `remotion`, and `impeccable` enabled at latest versions; `~/.gemini/config/skills/` has `code-review` and `reverse-engineer-anything`; `~/.gemini/config/mcp_config.json` has `chrome` and `rea`.
+   - **OpenCode:** `opencode plugin list` / `~/.config/opencode/opencode.json` has `superpowers` plugin plus `chrome` and `rea` MCP servers; `~/.config/opencode/skills/` has `code-review`, `impeccable`, and all `remotion-*` skills (and `reverse-engineer-anything` is installed for OpenCode / `~/.agents/skills/`).
+   - **REA:** check `rea --version` matches latest `npm view rea-agents version`, and run `rea doctor --client <client>` for each target harness to confirm `state: aligned` for both the MCP registration and the `reverse-engineer-anything` skill.

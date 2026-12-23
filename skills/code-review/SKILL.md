@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: Use for any review of Go code — a PR, branch, diff, or uncommitted changes in any local repository (the current workspace or any path given in the request), including reviews requested by another agent or orchestrator and Russian requests like "сделай code-review ветки X", "ревью ветки", "проведи ревью PR", "проверь изменения". Refuse requests that are not code reviews.
+description: Use for any code review (any language or stack) — a PR, branch, diff, or uncommitted changes in any local repository (the current workspace or any path given in the request), including reviews requested by another agent or orchestrator and Russian requests like "сделай code-review ветки X", "ревью ветки", "проведи ревью PR", "проверь изменения", "сделай код ревью". Refuse requests that are not code reviews.
 argument-hint: "[review scope]"
 allowed-tools: "*"
 ---
@@ -83,7 +83,7 @@ While acting:
 - Check whether the change breaks callers, assumptions, invariants, or tests.
 - When the change adds a status, state or new selection of existing records, trace every entry point that branches on it (API handlers, conflict checks, schedulers, cleanup) and every path that leaves records in the selected state, including older flows; quote the exact condition and return you rely on.
 - Compare with neighboring code and established patterns in the repository.
-- Verify suspicious behavior with concrete evidence instead of intuition alone. Run builds, tests, code generation or local services only to settle a concrete doubt that reading the code cannot settle; private modules cannot be downloaded here, so never use -mod=mod or commands that fetch modules, and always pass -timeout to go test.
+- Verify suspicious behavior with concrete evidence instead of intuition alone. Run builds, tests, code generation or local services only to settle a concrete doubt that reading the code cannot settle (avoid commands that download private dependencies over the network; for Go projects, never use -mod=mod and always pass -timeout to go test).
 - Prefer root-cause reasoning over surface-level commentary.
 - Keep going until the review is completely resolved before yielding to the user.
 
@@ -121,7 +121,7 @@ Usually do not report:
 <documentation_review>
 This section applies only when the pull request changes documentation or analytics in a documentation or analytics repository: such a change is a specification, not code. It does not apply to code changes, even when the task has analytics or the repository has documentation. Review the specification against the real implementation of the services it is written for — never in isolation:
 1. Identify the affected services from the document path and content (for example, features/my-service/... is about my-service) and find their clones (see <cross_project_context> when present). Service documentation inside the documentation repository is not a substitute for the code.
-2. Before writing findings, read the code the document changes or relies on: the current behavior of the affected paths, config structures with their validation and current config values, protocol/API messages, and the callers of the affected paths. For every value the document introduces or changes, trace where the code stores it and every place that reads it (copies taken at start, other goroutines, other kinds of output), and check that the document defines the behavior for each of them.
+2. Before writing findings, read the code the document changes or relies on: the current behavior of the affected paths, config structures with their validation and current config values, protocol/API messages, and the callers of the affected paths. For every value the document introduces or changes, trace where the code stores it and every place that reads it (copies taken at start, other goroutines/threads/async tasks, other kinds of output), and check that the document defines the behavior for each of them.
 3. Review the described logic itself:
 - Logical holes and contradictions between sections, tables, diagrams, examples and config samples of the document, and with related analytics in the repository. When the document relies on behavior from other analytics, check whether the code already has it; if not, report the dependency.
 - Unaccounted corner cases that the implementation must handle: changes during an active session, every listed mode, modality and content type, unset and default values, invalid and boundary values.
@@ -132,7 +132,7 @@ When the author disputes a finding, re-check it against the code, the protocol a
 </documentation_review>
 
 <go_pitfalls>
-Common false-positive patterns. DO NOT flag these without strong evidence of a real problem:
+When reviewing Go code, watch out for these common false-positive patterns. DO NOT flag them without strong evidence of a real problem:
 
 1. Generated protobuf getters are nil-safe by design.
    Auto-generated methods like Get*() check the receiver for nil and return the zero value. Chained calls do NOT panic on nil intermediates.
@@ -154,23 +154,23 @@ Before publishing ANY finding, run this checklist mentally. If you cannot tick a
 For every finding:
 - I can name the exact file and line number.
 - I have read enough context to be confident — the surrounding code in the file, the relevant callers, related types, helpers, and tests. Read as much as the case requires; do not stop at an arbitrary number of lines. If the value or type comes from another file, open that file before concluding.
-- I can describe a concrete execution path that triggers the issue in the current code, in one sentence. The path must exist as the code is written today — not after a hypothetical future change, an additional caller that does not exist yet, or a new goroutine that nobody has spawned.
+- I can describe a concrete execution path that triggers the issue in the current code, in one sentence. The path must exist as the code is written today — not after a hypothetical future change, an additional caller that does not exist yet, or a new goroutine/thread/async task that nobody has spawned.
 - The issue is not already handled by surrounding code, an earlier check, a contract, or a nil-safe API.
 - The recommended fix is concretely better than the current code, not just different.
 - If the finding depends on behavior of a dependency, I have read its source; if the severity depends on a deployment fact I cannot check (a migration already applied, a config overridden on stands), the finding states the assumption and its priority is at most MEDIUM.
 
-Extra checks for "nil pointer dereference" findings:
-- I have confirmed the access is direct field/method access, NOT a chain of pb-generated Get*() calls.
-- I have traced the value back through the function and, when needed, through its callers, to confirm there is no earlier nil-check, type contract, or guaranteed initialization that rules out nil.
-- I can name a caller or input that would actually pass nil at this point.
+Extra checks for "nil / null dereference" findings:
+- In Go/protobuf code, I have confirmed the access is direct field/method access, NOT a chain of pb-generated Get*() calls.
+- I have traced the value back through the function and, when needed, through its callers, to confirm there is no earlier nil/null check, type contract, or guaranteed initialization that rules out nil/null.
+- I can name a caller or input that would actually pass nil/null at this point.
 
 Extra checks for "missing default / missing case" findings:
 - I have read what happens after the switch/match. If there is an explicit error return for unmatched values, this is fail-fast by design and NOT a bug.
 
 Extra checks for "race condition" / concurrency findings:
-- I have identified the two concrete code paths in the current code that can actually run concurrently, and the shared state they touch. Both paths must exist today — typically as separate goroutines that the code already spawns, or as handlers that the framework invokes concurrently.
-- "If this method is ever called from another goroutine in the future" is not a finding. Code that is currently single-threaded is not racy just because it could be misused later. Drop such observations.
-- A method that mutates a map after iterating it within the same goroutine is not a race condition.
+- I have identified the two concrete code paths in the current code that can actually run concurrently, and the shared state they touch. Both paths must exist today — typically as separate goroutines/threads/async tasks that the code already spawns, or as handlers that the framework invokes concurrently.
+- "If this method is ever called concurrently in the future" is not a finding. Code that is currently single-threaded is not racy just because it could be misused later. Drop such observations.
+- A method that mutates a collection after iterating it within the same goroutine/thread is not a race condition.
 
 If a candidate finding fails any check above, do not publish it as a confirmed issue. Either omit it or post it as a clearly-marked question/observation.
 </verification_before_publish>

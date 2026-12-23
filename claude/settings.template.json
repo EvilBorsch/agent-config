@@ -3,7 +3,7 @@
   "disableClaudeAiConnectors": true,
   "enabledPlugins": {
     "superpowers@superpowers-marketplace": true,
-    "hyperframes@hyperframes": true,
+    "remotion@remotion": true,
     "impeccable@impeccable": true
   },
   "extraKnownMarketplaces": {
@@ -13,10 +13,10 @@
         "repo": "obra/superpowers-marketplace"
       }
     },
-    "hyperframes": {
+    "remotion": {
       "source": {
         "source": "github",
-        "repo": "heygen-com/hyperframes"
+        "repo": "remotion-dev/claude-code-plugin"
       }
     },
     "impeccable": {
