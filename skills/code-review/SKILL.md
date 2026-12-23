@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: Use for any code review (any language or stack) — a PR, branch, diff, or uncommitted changes in any local repository (the current workspace or any path given in the request), including reviews requested by another agent or orchestrator and Russian requests like "сделай code-review ветки X", "ревью ветки", "проведи ревью PR", "проверь изменения", "сделай код ревью".
+description: Use for any code review (any language or stack) — a PR, branch, diff, or uncommitted changes in any local repository (the current workspace or any path given in the request), including when you are a subagent, delegate or reviewer whose prompt already contains its own complete review instructions (superpowers task, final or re-review templates, any orchestrator), and Russian requests like "сделай code-review ветки X", "ревью ветки", "проведи ревью PR", "проверь изменения", "сделай код ревью".
 argument-hint: "[review scope]"
 allowed-tools: "*"
 ---
@@ -14,6 +14,16 @@ Apply the following instructions when this skill is invoked for a review task.
 The user invoked this with: $ARGUMENTS
 
 If arguments are provided, treat them as the review scope or additional review instructions.
+
+## Reviews dispatched by another agent
+
+This skill applies inside every code review, including when you are a subagent or delegate and your prompt already contains a full review template (for example, superpowers task review, final review or re-review). The prompt and this skill work together:
+
+- **The prompt decides what to review and how to report it**: scope, inputs (diff file, brief, report), limits on git commands, tests and reading outside the diff, report sections, severity scale and verdict wording. Another agent parses that report, so on these points the prompt wins over <critical_rules>, <workflow> and <review_output_format>, including the exact "Замечаний нет." answer and the bans on praise and emojis.
+- **This skill decides what counts as a finding and how to prove it**: <review_criteria>, <documentation_review>, <go_pitfalls> and <verification_before_publish> apply in full. Every finding contains the scenario described in **Context** and a recommendation, and is written in Russian; section headings, severity names and verdict words stay exactly as the prompt gives them.
+- **Read-only always holds**, even if the prompt suggests creating a worktree or switching the checkout.
+
+When you dispatch a reviewer yourself, tell it in the prompt to load the `code-review` skill first.
 
 <critical_rules>
 These rules override everything else. Follow them strictly:
