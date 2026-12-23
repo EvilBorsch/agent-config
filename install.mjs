@@ -225,6 +225,14 @@ function detectClis() {
   }
 }
 
+// add и install не обновляют уже добавленный маркетплейс и установленный плагин, поэтому обновляем их явно.
+function installClaudePlugin(repo, plugin) {
+  run("claude", ["plugin", "marketplace", "add", repo]);
+  run("claude", ["plugin", "marketplace", "update", plugin.split("@")[1]]);
+  run("claude", ["plugin", "install", plugin, "--scope", "user"]);
+  run("claude", ["plugin", "update", plugin, "--scope", "user"]);
+}
+
 async function installClaude() {
   log("Installing Claude Code (~/.claude)");
   const claudeDir = path.join(HOME, ".claude");
@@ -246,13 +254,10 @@ async function installClaude() {
 
   if (!skipExternal) {
     if (hasCommand("claude")) {
-      run("claude", ["plugin", "marketplace", "add", "obra/superpowers-marketplace"]);
-      run("claude", ["plugin", "install", "superpowers@superpowers-marketplace", "--scope", "user"]);
+      installClaudePlugin("obra/superpowers-marketplace", "superpowers@superpowers-marketplace");
       run("claude", ["plugin", "uninstall", "superpowers@claude-plugins-official", "--scope", "user"], { silent: true });
-      run("claude", ["plugin", "marketplace", "add", "remotion-dev/claude-code-plugin"]);
-      run("claude", ["plugin", "install", "remotion@remotion", "--scope", "user"]);
-      run("claude", ["plugin", "marketplace", "add", "pbakaus/impeccable"]);
-      run("claude", ["plugin", "install", "impeccable@impeccable", "--scope", "user"]);
+      installClaudePlugin("remotion-dev/claude-code-plugin", "remotion@remotion");
+      installClaudePlugin("pbakaus/impeccable", "impeccable@impeccable");
       fs.rmSync(path.join(claudeDir, "skills", "superpowers"), { recursive: true, force: true });
       fs.rmSync(path.join(claudeDir, "skills", "remotion"), { recursive: true, force: true });
       fs.rmSync(path.join(claudeDir, "skills", "impeccable"), { recursive: true, force: true });
@@ -474,6 +479,13 @@ async function installOpencode() {
     if (hasCommand("opencode")) {
       const spSpec = "superpowers@git+https://github.com/obra/superpowers.git";
       run("opencode", ["plugin", "remove", spSpec], { silent: true });
+      // OpenCode не видит обновлений git-плагина и ставит его из npm-кеша, поэтому чистим кеш.
+      const npmCache = path.join(HOME, ".cache", "opencode", "npm");
+      if (fs.existsSync(npmCache)) {
+        for (const name of fs.readdirSync(npmCache)) {
+          if (name.startsWith("git-superpowers-")) fs.rmSync(path.join(npmCache, name), { recursive: true, force: true });
+        }
+      }
       run("opencode", ["plugin", "add", spSpec]);
       run("opencode", ["plugin", "update"], { silent: true });
     }

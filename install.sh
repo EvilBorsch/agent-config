@@ -61,7 +61,9 @@ REMOTION_SKILLS_CACHE_DIR=""
 REA_UPDATED=false
 
 cleanup_tmp() {
-  [[ -n "$REMOTION_SKILLS_CACHE_DIR" ]] && rm -rf "$REMOTION_SKILLS_CACHE_DIR"
+  if [[ -n "$REMOTION_SKILLS_CACHE_DIR" ]]; then
+    rm -rf "$REMOTION_SKILLS_CACHE_DIR"
+  fi
 }
 trap cleanup_tmp EXIT
 
@@ -194,6 +196,15 @@ run_impeccable_install() {
   fi
 }
 
+# add и install не обновляют уже добавленный маркетплейс и установленный плагин, поэтому обновляем их явно.
+install_claude_plugin() {
+  local repo="$1" plugin="$2"
+  claude plugin marketplace add "$repo" 2>/dev/null || true
+  claude plugin marketplace update "${plugin#*@}" 2>/dev/null || true
+  claude plugin install "$plugin" --scope user 2>/dev/null || true
+  claude plugin update "$plugin" --scope user 2>/dev/null || true
+}
+
 install_claude() {
   log "Installing Claude Code (~/.claude)"
   mkdir -p "$HOME/.claude"
@@ -229,13 +240,10 @@ PY
 
   if [[ "$SKIP_EXTERNAL" == "false" ]]; then
     if command -v claude >/dev/null 2>&1; then
-      claude plugin marketplace add obra/superpowers-marketplace 2>/dev/null || true
-      claude plugin install superpowers@superpowers-marketplace --scope user 2>/dev/null || true
+      install_claude_plugin obra/superpowers-marketplace superpowers@superpowers-marketplace
       claude plugin uninstall superpowers@claude-plugins-official --scope user 2>/dev/null || true
-      claude plugin marketplace add remotion-dev/claude-code-plugin 2>/dev/null || true
-      claude plugin install remotion@remotion --scope user 2>/dev/null || true
-      claude plugin marketplace add pbakaus/impeccable 2>/dev/null || true
-      claude plugin install impeccable@impeccable --scope user 2>/dev/null || true
+      install_claude_plugin remotion-dev/claude-code-plugin remotion@remotion
+      install_claude_plugin pbakaus/impeccable impeccable@impeccable
       # Удаляем старые standalone-скиллы, чтобы не дублировались с плагинами.
       rm -rf "$HOME/.claude/skills/superpowers" "$HOME/.claude/skills/remotion" "$HOME/.claude/skills/impeccable"
     else
@@ -440,6 +448,8 @@ PY
     if command -v opencode >/dev/null 2>&1; then
       local sp_spec="superpowers@git+https://github.com/obra/superpowers.git"
       opencode plugin remove "$sp_spec" >/dev/null 2>&1 || true
+      # OpenCode не видит обновлений git-плагина и ставит его из npm-кеша, поэтому чистим кеш.
+      rm -rf "$HOME/.cache/opencode/npm"/git-superpowers-*
       opencode plugin add "$sp_spec" || true
       opencode plugin update >/dev/null 2>&1 || true
     fi
