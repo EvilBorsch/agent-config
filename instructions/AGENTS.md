@@ -55,6 +55,15 @@ Superpowers specs and plans:
 * Write specs and plans outside the repository: `~/.claude/superpowers/<repo-name>/YYYY-MM-DD-<topic>-design.md` and `...-plan.md`.
 * Do **not** read old specs and plans (in that folder or in `docs/superpowers` of any repo) or use them as context unless I point to a specific file. `docs/superpowers` is not project documentation.
 
+End-to-end verification:
+
+* **Agree on the test plan with me before implementation.** When you present a design or a plan for approval, also say how you will verify the work: the scenarios, which services will be real and which will be stubs, and what access you need. List separately every action that changes something in an external service: where, what exactly, and how you will clean it up. My approval covers only the actions listed there.
+* When a feature or a fix is implemented and you believe it is done, **prove that it really works end to end**, in addition to the regular tests: write e2e scenarios based on the task requirements, run the real application and compare the result with the expected one. The main agent does this last, after the linter and the tests pass. If the code changes after that, repeat the affected scenarios.
+* **Read from the real dependencies whenever they are available**: run the read-only scenarios against them and build stubs from their real responses. **Never write to them without my explicit approval of that action**: do not change other people's projects, accounts or shared data. Send all other writes to a local instance or a stub.
+* If a dependency is not available, ask me for access and credentials. If I cannot provide them, write a stub that emulates the real behavior of that service.
+* **Finish with a verification report** in the final answer. For each scenario: steps that I can repeat by hand (with the path to the e2e script or stub, if there is one), expected result, actual result taken from the real output, and a verdict: passed / failed because of a code bug / failed because of the environment / not checked and why. Then the conclusions: what was checked against real services and what against stubs, which bugs were found, what needs my attention.
+* Never put credentials into commits or the report.
+
 Completion requirements:
 
 * The linter and the full unit-test suite run **once**, by the main agent, at the end of the whole user request — not after each plan task, review fix, or subagent.
