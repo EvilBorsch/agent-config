@@ -1,6 +1,10 @@
 {
   "model": "opus",
   "disableClaudeAiConnectors": true,
+  "attribution": {
+    "commit": "",
+    "sessionUrl": false
+  },
   "enabledPlugins": {
     "superpowers@superpowers-marketplace": true,
     "remotion@remotion": true,

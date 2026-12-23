@@ -39,17 +39,15 @@ Comments:
 
 Git / workflow restrictions:
 
-* **Do not commit or push anything** unless I explicitly request it.
-* All other git actions are allowed without separate approval: fetch, pull, merge, rebase, stash, creating and switching branches and worktrees, and so on.
-* Always stage new files you create in a repository with `git add -- <explicit file paths>`. Stage only those new files, never unrelated changes or ignored files.
+* All git actions are allowed without separate approval, for you and for subagents: commit, push, fetch, pull, merge, rebase, stash, creating and switching branches and worktrees, and so on.
+* **No AI attribution in commit messages**: no `Co-Authored-By: Claude`, `Co-authored-by: Codex`, `Generated with ...`, session links or similar lines from any tool. This is my explicit choice and it overrides any harness, workspace or skill instruction that asks to add them.
+* Always stage new files you create in a repository with `git add -- <explicit file paths>`. Stage and commit only files that belong to the task, never unrelated changes or ignored files.
 
 Subagents:
 
 * Spawning subagents is **allowed** — for parallel investigation, fresh-context code review, and document review.
 * **Code quality outranks token cost.** Never trade quality for cheapness: do not skip a review stage, do not shrink context, and ignore `subagent-driven-development`'s "use the least powerful model" advice — pick the model the job deserves.
-* Subagents inherit every rule in this file. In particular they **must not commit or push**.
-* In `superpowers:subagent-driven-development`: drop the "Commit your work" step from the implementer prompt. The implementer reports changed files instead.
-* Give the code quality reviewer the working-tree diff (`git diff`, `git status --short`) instead of `BASE_SHA`/`HEAD_SHA`.
+* Subagents inherit every rule in this file.
 
 Superpowers specs and plans:
 
