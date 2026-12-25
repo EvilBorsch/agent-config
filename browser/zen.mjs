@@ -1,5 +1,6 @@
 // Удалённое управление обычным Zen: включается на время работы агента, без перезапуска и без navigator.webdriver.
 import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -82,7 +83,9 @@ export function writePrefs(profile) {
 }
 
 export function isRunning({ exe, profile }) {
-  if (!IS_WIN) return spawnSync("pgrep", ["-f", exe], { stdio: "ignore" }).status === 0;
+  if (IS_MAC) return spawnSync("pgrep", ["-f", exe], { stdio: "ignore" }).status === 0;
+  // На Linux запущенный Zen держит в профиле символическую ссылку lock, ведущую в никуда.
+  if (!IS_WIN) return Boolean(fs.lstatSync(path.join(profile, "lock"), { throwIfNoEntry: false }));
   try {
     // Запущенный Zen держит файл открытым монопольно.
     fs.closeSync(fs.openSync(path.join(profile, "parent.lock"), "r+"));
@@ -116,7 +119,9 @@ export async function turnOn(zen) {
   }
 
   const port = await freePort();
-  spawn(zen.exe, [...zen.args, "--start-debugger-server", String(port)], { detached: true, stdio: "ignore" }).unref();
+  const launcher = spawn(zen.exe, [...zen.args, "--start-debugger-server", String(port)], { detached: true, stdio: "ignore" });
+  await once(launcher, "spawn");
+  launcher.unref();
 
   let problem = "Zen did not open its control channel";
   try {
@@ -131,8 +136,18 @@ export async function turnOn(zen) {
     }
     throw new Error(`Couldn't turn on remote control in Zen: ${problem}`);
   } finally {
-    // Вместе с портом Zen закрывает и это соединение, поэтому ответа не будет.
-    await evaluateInZen(port, `(${closeDebugPort})()`).catch(() => {});
+    closeDebugPort(port);
+  }
+}
+
+/** Закрывает отладочный порт. Zen может открыть его и позже, чем управление включила соседняя сессия, поэтому ждём. */
+async function closeDebugPort(port) {
+  let wasOpen = false;
+  for (const deadline = Date.now() + 60_000; Date.now() < deadline; await sleep(200)) {
+    // Вместе с портом Zen закрывает и это соединение, поэтому ошибка здесь ожидаема.
+    const error = await evaluateInZen(port, `(${stopDebugServer})()`).catch((reason) => reason);
+    if (error?.code !== "ECONNREFUSED") wasOpen = true;
+    else if (wasOpen) return;
   }
 }
 
@@ -155,6 +170,13 @@ async function startControl(noTabsMs, abandonedMs) {
     return start.call(this, -1, host);
   };
   try {
+    // Без окна управление не включается: дожидаемся запуска Zen, а на macOS он работает и с закрытыми окнами.
+    if (!Services.wm.getMostRecentBrowserWindow()) {
+      const { SessionStore } = ChromeUtils.importESModule("moz-src:///browser/components/sessionstore/SessionStore.sys.mjs");
+      const { BrowserWindowTracker } = ChromeUtils.importESModule("resource:///modules/BrowserWindowTracker.sys.mjs");
+      await SessionStore.promiseAllWindowsRestored;
+      if (!Services.wm.getMostRecentBrowserWindow()) await BrowserWindowTracker.promiseOpenWindow({});
+    }
     await RemoteAgent.startAtRuntime({ isBrowserAutomation: false });
   } catch (error) {
     delete RemoteAgent.startedForAgent;
@@ -183,6 +205,10 @@ async function startControl(noTabsMs, abandonedMs) {
   let lastCommand = Date.now();
   let session = null;
   const timer = setInterval(async () => {
+    // Вкладки, открытые страницами агента, тоже его.
+    for (const win of Services.wm.getEnumerator("navigator:browser")) {
+      for (const tab of win.gBrowser.tabs) if (agentTabs.has(tab.openerTab)) agentTabs.add(tab);
+    }
     for (const tab of agentTabs) {
       if (tab.isConnected && !tab.closing) keepVisible(tab);
       else agentTabs.delete(tab);
@@ -216,7 +242,7 @@ async function startControl(noTabsMs, abandonedMs) {
 }
 
 /** Выполняется внутри Zen. Закрывает отладочный порт, открытый флагом --start-debugger-server. */
-function closeDebugPort() {
+function stopDebugServer() {
   const { useDistinctSystemPrincipalLoader, releaseDistinctSystemPrincipalLoader } = ChromeUtils.importESModule(
     "resource://devtools/shared/loader/DistinctSystemPrincipalLoader.sys.mjs",
     { global: "shared" },
@@ -259,20 +285,18 @@ async function evaluateInZen(port, text) {
   }
 }
 
-function readPackets(socket) {
-  return (async function* () {
-    let buffer = Buffer.alloc(0);
-    for await (const chunk of socket) {
-      buffer = Buffer.concat([buffer, chunk]);
-      for (;;) {
-        const colon = buffer.indexOf(":");
-        const end = colon + 1 + Number(buffer.subarray(0, colon));
-        if (colon < 0 || buffer.length < end) break;
-        yield JSON.parse(buffer.subarray(colon + 1, end));
-        buffer = buffer.subarray(end);
-      }
+async function* readPackets(socket) {
+  let buffer = Buffer.alloc(0);
+  for await (const chunk of socket) {
+    buffer = Buffer.concat([buffer, chunk]);
+    for (;;) {
+      const colon = buffer.indexOf(":");
+      const end = colon + 1 + Number(buffer.subarray(0, colon));
+      if (colon < 0 || buffer.length < end) break;
+      yield JSON.parse(buffer.subarray(colon + 1, end));
+      buffer = buffer.subarray(end);
     }
-  })();
+  }
 }
 
 function connect(port, host) {

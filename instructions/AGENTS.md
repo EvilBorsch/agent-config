@@ -59,6 +59,7 @@ End-to-end verification:
 
 * **Agree on the test plan with me before implementation.** When you present a design or a plan for approval, also say how you will verify the work: the scenarios, which services will be real and which will be stubs, and what access you need. List separately every action that changes something in an external service: where, what exactly, and how you will clean it up. My approval covers only the actions listed there.
 * When a feature or a fix is implemented and you believe it is done, **prove that it really works end to end**, in addition to the regular tests: write e2e scenarios based on the task requirements, run the real application and compare the result with the expected one. The main agent does this last, after the linter and the tests pass. If the code changes after that, repeat the affected scenarios.
+* **Keep e2e tests in the service itself, in a separate `e2e` folder, behind a flag** (a build tag, an environment variable or a separate command), so that they never run together with the unit tests. Another developer must be able to run them too: assume that they fill in the local config and prepare the environment (Docker, for example) themselves, so take everything machine-specific from the config and write down in the `e2e` folder what to set up and how to run the tests. Do not weaken the checks just to make them run on other people's machines.
 * **Read from the real dependencies whenever they are available**: run the read-only scenarios against them and build stubs from their real responses. **Never write to them without my explicit approval of that action**: do not change other people's projects, accounts or shared data. Send all other writes to a local instance or a stub.
 * If a dependency is not available, ask me for access and credentials. If I cannot provide them, write a stub that emulates the real behavior of that service.
 * **Finish with a verification report** in the final answer. For each scenario: steps that I can repeat by hand (with the path to the e2e script or stub, if there is one), expected result, actual result taken from the real output, and a verdict: passed / failed because of a code bug / failed because of the environment / not checked and why. Then the conclusions: what was checked against real services and what against stubs, which bugs were found, what needs my attention.
@@ -70,7 +71,6 @@ Completion requirements:
 * While working, run only the tests of the packages being changed (TDD red/green included).
 * Re-run a check only if code changed since its last run. In `verification-before-completion`, "fresh evidence" means "run after the last code change", not "run in this message".
 * Subagents: the implementer runs tests and lint only for the packages it changed and puts the output in its report. Reviewers read the diff and that output; they run targeted tests only to check a specific suspicion. The main agent does not re-run checks after each subagent.
-* Update the README if the changes altered what it describes.
 
 General expectation:
 

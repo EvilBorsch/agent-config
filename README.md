@@ -17,8 +17,8 @@ Each CLI target is completely independent — installing one never creates or mo
 ├── browser/setup.mjs                    # Browser setup shared by both installers
 ├── browser/browse-mcp.mjs               # `browse` MCP server for the CLIs: turns Zen remote control on when needed
 ├── browser/zen.mjs                      # Zen: profile lookup, prefs, remote control on/off
-├── browser/setup.test.mjs               # Setup tests: node --test browser/
-├── browser/e2e.mjs                      # End-to-end check on real Zen with a throwaway profile
+├── browser/*.test.mjs                   # Setup and MCP server tests: node --test browser/
+├── browser/e2e/zen.mjs                  # End-to-end check on real Zen with a throwaway profile, run separately
 ├── install.sh                           # Installer script (macOS/Linux)
 └── install.mjs                          # Cross-platform Node.js installer (Windows/macOS/Linux)
 ```
@@ -70,13 +70,13 @@ The installer does everything, and running it again is safe:
 
 Two things are left to you, once per machine: click **Add to Chrome** on that page, and restart Zen if it was running during the install.
 
-**How Zen works.** Remote control is off while you use the browser. The first agent call that opens a tab turns it on in the running Zen, without a restart or a prompt (a closed Zen is started). It turns itself off a minute after the last agent tab closes, or after 30 minutes without agent commands. Tabs an agent forgot are closed by browse after 10 minutes. While it is on, Zen shows a robot icon in the address bar.
+**How Zen works.** Remote control is off while you use the browser. The first agent call that opens a tab in Zen or asks for the browser status turns it on in the running Zen, without a restart or a prompt (a closed Zen is started). It turns itself off a minute after the last agent tab (or a tab opened from it) closes, or after 30 minutes without agent commands. Tabs an agent forgot are closed by browse after 10 minutes. While it is on, Zen shows a robot icon in the address bar.
 
 **What websites see.** `navigator.webdriver` stays `false`, clicks and typing are real input events, and agent tabs count as visible even in the background. This is the same browser with your history, so nothing is spoofed. A site can still react to behavior, for example dozens of pages a minute.
 
 **Security.** The Zen prefs disable the "Allow remote control?" prompt, so any program running under your account can turn remote control on. To undo: delete the `agent-config` block from `user.js`, reset the same prefs in `about:config`, and run `browse uninstall`.
 
-**If Zen stops working after an update.** Zen control relies on an experimental Firefox feature. Run `node browser/e2e.mjs`: it opens a separate Zen window with a throwaway profile and checks the whole chain. Until it is fixed, agents can use Chrome.
+**If Zen stops working after an update.** Zen control relies on an experimental Firefox feature. Run `node browser/e2e/zen.mjs`: it opens a separate Zen window with a throwaway profile and checks the whole chain. Until it is fixed, agents can use Chrome.
 
 ## Instructions for AI Agents
 

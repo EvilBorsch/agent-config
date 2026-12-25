@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Сквозная проверка на настоящих Zen и browse, но с временным профилем: node browser/e2e.mjs
+// Сквозная проверка на настоящих Zen и browse, но с временным профилем: node browser/e2e/zen.mjs
+// Нужны установленные Zen и browse; другие их копии задаются переменными ZEN_EXE и BROWSE_BIN.
 // Рядом с обычным Zen на полминуты откроется отдельное окно; рабочий профиль и настройки browse не затрагиваются.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -19,7 +20,7 @@ Object.assign(process.env, {
   OPENCODE_BROWSER_PORT: "19779",
   OPENCODE_BROWSER_AUTO_UPDATE: "off",
 });
-const { findZen, isOn, writePrefs } = await import("./zen.mjs");
+const { findZen, isOn, writePrefs } = await import("../zen.mjs");
 const zen = findZen();
 const BROWSE = process.env.BROWSE_BIN ?? path.join(os.homedir(), ".local", "bin", process.platform === "win32" ? "browse.exe" : "browse");
 
@@ -35,7 +36,7 @@ const site = http.createServer((request, response) => {
   visits.push({ url: request.url, cookie: request.headers.cookie });
   const headers = { "content-type": "text/html" };
   if (request.url === "/login") headers["set-cookie"] = "session=user-login; Path=/";
-  response.writeHead(200, headers).end(`<title>${request.url}</title><button id="b">ok</button><input id="i"><script>
+  response.writeHead(200, headers).end(`<title>${request.url}</title><button id="b">ok</button><input id="i"><a id="link" href="/popup" target="_blank">link</a><script>
     const trusted = {}; let frames = 0;
     (function frame() { frames++; requestAnimationFrame(frame); })();
     for (const type of ["mousedown", "click", "keydown"]) addEventListener(type, (event) => {
@@ -50,7 +51,7 @@ const base = `http://127.0.0.1:${site.address().port}`;
 
 /** Сессия агента: тот же процесс и тот же протокол, которыми пользуются CLI. */
 function startAgent() {
-  const server = spawn(process.execPath, [fileURLToPath(new URL("browse-mcp.mjs", import.meta.url))], { stdio: ["pipe", "pipe", "inherit"] });
+  const server = spawn(process.execPath, [fileURLToPath(new URL("../browse-mcp.mjs", import.meta.url))], { stdio: ["pipe", "pipe", "inherit"] });
   const waiting = new Map();
   createInterface({ input: server.stdout }).on("line", (line) => {
     const message = JSON.parse(line);
@@ -116,9 +117,27 @@ try {
     return JSON.stringify(reports);
   });
 
-  await step("вкладки закрыты: управление выключилось само", async () => {
+  await step("ссылка открыла новую вкладку: агент работает в ней, хотя исходную закрыл", async () => {
+    await agents[0].call("execute", {
+      tab: tabs[0],
+      code: `await page.click("#link");
+        const isPopup = (p) => p.url().endsWith("/popup");
+        while (!context.pages().some(isPopup)) await page.waitForTimeout(100);
+        const popup = context.pages().find(isPopup);
+        await page.waitForTimeout(2000);
+        await popup.click("#b");`,
+    });
     await agents[0].call("tabs", { action: "close", tab: tabs[0] });
     await agents[1].call("tabs", { action: "close", tab: tabs[1] });
+    await sleep(6000);
+    assert.equal(await isOn(zen), true);
+    const { visibility, animated, click } = reports["/popup"];
+    assert.deepEqual({ visibility, animated, click }, { visibility: "visible", animated: true, click: true });
+  });
+
+  await step("вкладки закрыты: управление выключилось само", async () => {
+    const { tabs: left } = JSON.parse(await agents[0].call("tabs", { action: "list" }));
+    await agents[0].call("tabs", { action: "close", tabs: left.map(({ tab }) => tab) });
     return `через ${await waitUntilOff()} мс`;
   });
 

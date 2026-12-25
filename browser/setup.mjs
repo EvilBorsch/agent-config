@@ -48,13 +48,17 @@ function editJson(file, edit) {
   fs.writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, "utf8");
 }
 
-/** Заменяет секцию `[mcp_servers.<name>]` в config.toml вместе с вложенными; пустой block её удаляет. */
-function editCodexServer(name, block) {
-  const text = fs.existsSync(CODEX_CONFIG) ? fs.readFileSync(CODEX_CONFIG, "utf8") : "";
-  const section = new RegExp(`^\\[mcp_servers\\.${name}(\\.[^\\]]+)?\\]\\r?\\n[\\s\\S]*?(?=^\\[|(?![\\s\\S]))`, "gm");
-  const rest = text.replace(section, "").trimEnd();
+/** Записывает сервер browse в config.toml. Меняет только ключи из `server`: остальное в секции настроил пользователь. */
+function registerInCodex(server) {
+  const text = fs.existsSync(CODEX_CONFIG) ? `${fs.readFileSync(CODEX_CONFIG, "utf8").trimEnd()}\n` : "";
+  const settings = Object.entries(server).map(([key, value]) => `${key} = ${JSON.stringify(value)}\n`).join("");
+  const own = new RegExp(`^(${Object.keys(server).join("|")})\\s*=.*\\n`, "gm");
+  const section = /^\[mcp_servers\.browse\]\r?\n((?:(?!\[).*\n)*)/m;
+  const updated = section.test(text)
+    ? text.replace(section, (_, old) => `[mcp_servers.browse]\n${settings}${old.replace(own, "")}`)
+    : `${text && `${text}\n`}[mcp_servers.browse]\n${settings}`;
   fs.mkdirSync(path.dirname(CODEX_CONFIG), { recursive: true });
-  fs.writeFileSync(CODEX_CONFIG, `${[rest, block].filter(Boolean).join("\n\n")}\n`, "utf8");
+  fs.writeFileSync(CODEX_CONFIG, updated, "utf8");
 }
 
 /** Прежнее управление Chrome через Playwright: MCP-сервер `chrome`, его обёртка, токен и снимки страниц. */
@@ -67,7 +71,11 @@ function removeOldChrome() {
       console.warn("WARN: run 'claude mcp remove -s user chrome' to remove the old Chrome server from Claude Code");
     }
   }
-  if (/^\[mcp_servers\.chrome\]\r?\n(?:(?!^\[)[\s\S])*?chrome-mcp/m.test(read(CODEX_CONFIG))) editCodexServer("chrome", "");
+  if (/^\[mcp_servers\.chrome\]\r?\n(?:(?!^\[)[\s\S])*?chrome-mcp/m.test(read(CODEX_CONFIG))) {
+    // Вместе с вложенными секциями, но без комментария перед следующей: он относится уже к ней.
+    const section = /^\[mcp_servers\.chrome(\.[^\]]+)?\]\r?\n[\s\S]*?(?=^(?:#.*\n\s*)*\[|(?![\s\S]))/gm;
+    fs.writeFileSync(CODEX_CONFIG, read(CODEX_CONFIG).replace(section, ""), "utf8");
+  }
   if (read(ANTIGRAVITY_CONFIG).includes("chrome-mcp")) {
     editJson(ANTIGRAVITY_CONFIG, (config) => {
       if (isOld(config.mcpServers?.chrome)) delete config.mcpServers.chrome;
@@ -117,26 +125,19 @@ function registerServer() {
     }
   }
   if (flags.has("--codex")) {
-    editCodexServer(
-      "browse",
-      [
-        "[mcp_servers.browse]",
-        `command = ${JSON.stringify(node)}`,
-        `args = [${JSON.stringify(script)}]`,
-        "startup_timeout_sec = 60",
-        `tool_timeout_sec = ${CALL_TIMEOUT_SEC}`,
-      ].join("\n"),
-    );
+    registerInCodex({ command: node, args: [script], startup_timeout_sec: 60, tool_timeout_sec: CALL_TIMEOUT_SEC });
   }
   if (flags.has("--antigravity")) {
     editJson(ANTIGRAVITY_CONFIG, (config) => {
-      config.mcpServers = { ...config.mcpServers, browse: { command: node, args: [script], timeoutSeconds: CALL_TIMEOUT_SEC } };
+      const browse = { ...config.mcpServers?.browse, command: node, args: [script], timeoutSeconds: CALL_TIMEOUT_SEC };
+      config.mcpServers = { ...config.mcpServers, browse };
     });
   }
   if (flags.has("--opencode")) {
     editJson(OPENCODE_CONFIG, (config) => {
-      const browse = { type: "local", command: [node, script], timeout: { startup: 60_000, execution: CALL_TIMEOUT_SEC * 1000 } };
-      config.mcp = { ...config.mcp, servers: { ...config.mcp?.servers, browse } };
+      const servers = config.mcp?.servers;
+      const timeout = { startup: 60_000, execution: CALL_TIMEOUT_SEC * 1000 };
+      config.mcp = { ...config.mcp, servers: { ...servers, browse: { ...servers?.browse, type: "local", command: [node, script], timeout } } };
     });
   }
 }
@@ -196,6 +197,11 @@ log("Replacing the old Chrome setup");
 removeOldChrome();
 registerServer();
 log("Setting up Zen");
-setupZen();
+try {
+  setupZen();
+} catch (error) {
+  // Например, macOS не пустила терминал в папку профиля. Chrome от этого не зависит.
+  console.log(`ACTION: Zen is not set up, fix this and run the installer again: ${error.message}`);
+}
 log("Setting up Chrome");
 await setupChrome();

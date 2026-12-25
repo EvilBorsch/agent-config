@@ -41,6 +41,7 @@ JAVA_HOME = 'C:\\jdk-17'
 command = ${JSON.stringify(oldBin)}
 startup_timeout_sec = 60
 
+# мои эксперименты
 [features]
 memories = true
 `,
@@ -111,7 +112,7 @@ test("обновление заменяет старое управление Ch
   const codex = fs.readFileSync(machine.codex, "utf8");
   assert.ok(!codex.includes("mcp_servers.chrome"));
   assert.ok(codex.includes(`[mcp_servers.browse]\ncommand = `) && codex.includes(`args = [${JSON.stringify(script)}]`));
-  assert.ok(codex.includes(`[mcp_servers.rea.env]\nJAVA_HOME = 'C:\\jdk-17'\n`) && codex.includes("[features]\nmemories = true\n"));
+  assert.ok(codex.includes(`[mcp_servers.rea.env]\nJAVA_HOME = 'C:\\jdk-17'\n`) && codex.includes("# мои эксперименты\n[features]\nmemories = true\n"));
 
   const prefs = fs.readFileSync(machine.userJs, "utf8");
   assert.ok(prefs.startsWith('// моё\nuser_pref("browser.uidensity", 0);\n'));
@@ -119,12 +120,16 @@ test("обновление заменяет старое управление Ch
   assert.equal(fs.readFileSync(`${machine.userJs}.before-agent-config`, "utf8"), '// моё\nuser_pref("browser.uidensity", 0);\n');
 });
 
-test("повторная установка ничего не меняет", (t) => {
+test("повторная установка ничего не меняет, в том числе настройки browse, которые добавил пользователь", (t) => {
   const machine = machineWithOldSetup(t);
   const files = [machine.codex, machine.antigravity, machine.opencode, machine.userJs];
   const flags = ["--codex", "--antigravity", "--opencode"];
 
   machine.setup(...flags);
+  fs.appendFileSync(machine.codex, 'enabled = false\n\n[mcp_servers.browse.tools.execute]\napproval_mode = "approve"\n');
+  const antigravity = readJson(machine.antigravity);
+  antigravity.mcpServers.browse.disabled = true;
+  fs.writeFileSync(machine.antigravity, `${JSON.stringify(antigravity, null, 2)}\n`);
   const first = files.map((file) => fs.readFileSync(file, "utf8"));
   machine.setup(...flags);
 
