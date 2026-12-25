@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 const SERVER = fileURLToPath(new URL("browse-mcp.mjs", import.meta.url));
 
-/** Вместо browse запускается node: аргумент `mcp`, `set` или `firefox` становится именем скрипта из рабочей папки. */
+/** Вместо browse запускается node: аргумент `mcp` или `firefox` становится именем скрипта из рабочей папки. */
 const BROWSE_COMMANDS = {
   mcp: `
     let input = "";
@@ -25,7 +25,11 @@ const BROWSE_COMMANDS = {
       }
     });
     process.stdin.on("end", () => process.exit(0));`,
-  set: `console.log("preferred browser is " + process.env.MAIN_BROWSER);`,
+  // Chrome открыт; его расширение подключается не сразу.
+  status: `
+    const fs = require("node:fs");
+    fs.appendFileSync("status.log", "x");
+    console.log(JSON.stringify({ extension: { connected: fs.readFileSync("status.log", "utf8").length > 1 } }));`,
   // Первую попытку настоящий relay отклоняет, если к этому же Zen как раз подключается соседняя сессия.
   firefox: `
     const fs = require("node:fs");
@@ -45,7 +49,17 @@ async function startSession(t, mainBrowser = "zen") {
 
   const server = spawn(process.execPath, [SERVER], {
     cwd: dir,
-    env: { ...process.env, BROWSE_BIN: process.execPath, ZEN_EXE: exe, ZEN_PROFILE_DIR: profile, MAIN_BROWSER: mainBrowser },
+    env: {
+      ...process.env,
+      HOME: dir,
+      USERPROFILE: dir,
+      LOCALAPPDATA: dir,
+      BROWSE_BIN: process.execPath,
+      ZEN_EXE: exe,
+      ZEN_PROFILE_DIR: profile,
+      CHROME_EXE: process.execPath,
+      MAIN_BROWSER: mainBrowser,
+    },
     stdio: ["pipe", "pipe", "inherit"],
   });
   t.after(async () => {
@@ -65,6 +79,7 @@ async function startSession(t, mainBrowser = "zen") {
   return {
     profile,
     exe,
+    statusChecks: () => fs.readFileSync(path.join(dir, "status.log"), "utf8").length,
     connects: () => fs.readFileSync(path.join(dir, "connects.log"), "utf8").trim().split("\n"),
     async call(name, args = {}) {
       const { content, isError = false } = await new Promise((resolve) => {
@@ -97,6 +112,8 @@ test("агент работает только в основном браузе�
   const refused = await session.call("tabs", { action: "new", url: "https://github.com", browser: "zen" });
   assert.ok(refused.isError);
   assert.match(refused.text, /only in the user's main browser.*--browser=zen/);
+  // Chrome был закрыт: перед каждым вызовом его запускали и ждали подключения.
+  assert.equal(session.statusChecks(), 3);
 });
 
 test("управление Zen уже включено: профиль подключается к browse один раз, хотя сначала relay был занят", async (t) => {

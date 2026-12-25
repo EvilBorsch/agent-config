@@ -73,12 +73,17 @@ export function findZen() {
   return null;
 }
 
-/** Дописывает настройки в user.js, не трогая чужие строки. Возвращает true, если файл изменился. */
-export function writePrefs(profile) {
+/**
+ * Дописывает настройки в user.js, не трогая чужие строки. Возвращает true, если файл изменился.
+ * С `enabled: false` возвращает обычные значения: просто убрать строки мало, Zen уже запомнил их в prefs.js.
+ */
+export function writePrefs(profile, { enabled = true } = {}) {
   const file = path.join(profile, "user.js");
   const before = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
-  const block = [PREFS_START, ...Object.entries(PREFS).map(([name, value]) => `user_pref("${name}", ${value});`), PREFS_END].join("\n");
+  const lines = Object.entries(PREFS).map(([name, value]) => `user_pref("${name}", ${enabled ? value : !value});`);
+  const block = [PREFS_START, ...lines, PREFS_END].join("\n");
   const own = new RegExp(`${PREFS_START}[\\s\\S]*?${PREFS_END}`);
+  if (!enabled && !own.test(before)) return false;
   const after = own.test(before) ? before.replace(own, block) : `${before && before.trimEnd() + "\n\n"}${block}\n`;
   if (after === before) return false;
   const backup = `${file}.before-agent-config`;

@@ -15,6 +15,7 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "browse-zen-e2e-"));
 Object.assign(process.env, {
   ZEN_PROFILE_DIR: path.join(TMP, "profile"),
   ZEN_NO_TABS_MS: "4000",
+  MAIN_BROWSER: "zen",
   OPENCODE_BROWSER_HOME: path.join(TMP, "browse"),
   OPENCODE_BROWSER_PORT: "19779",
   OPENCODE_BROWSER_AUTO_UPDATE: "off",
@@ -36,7 +37,6 @@ try {
     fs.mkdirSync(zen.profile, { recursive: true });
     fs.writeFileSync(path.join(zen.profile, "user.js"), `user_pref("zen.welcome-screen.seen", true);\nuser_pref("browser.aboutwelcome.enabled", false);\n`);
     writePrefs(zen.profile);
-    spawnSync(BROWSE, ["set", "browser", "zen"], { windowsHide: true });
     spawn(zen.exe, [...zen.args, `${base}/login`], { detached: true, stdio: "ignore" }).unref();
     for (const started = Date.now(); !visits.some((v) => v.url === "/login"); await sleep(100)) assert.ok(Date.now() - started < 30_000, "Zen не открылся");
     await sleep(1500);

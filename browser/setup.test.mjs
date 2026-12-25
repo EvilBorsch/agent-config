@@ -64,6 +64,13 @@ memories = true
     "[Profile1]\r\nName=Default Profile\r\nIsRelative=1\r\nPath=Profiles/zz.Default Profile\r\nDefault=1\r\n\r\n[Profile0]\r\nName=Default (release)\r\nIsRelative=1\r\nPath=Profiles/ab12cd34.Default (release)\r\n\r\n[InstallF0DC299D809B9700]\r\nDefault=Profiles/ab12cd34.Default (release)\r\nLocked=1\r\n",
   );
 
+  // Вместо browse запускается node: аргумент `pair` становится именем скрипта из домашней папки.
+  write(
+    file("pair.js"),
+    `if (process.argv[2] === "--list") console.log("chrome-laptop  Chrome on laptop\\n  profile    0b9f3c1e\\n  paired     2 h ago\\n  last seen  just now");
+    else require("node:fs").appendFileSync("unpaired.log", process.argv[3] + "\\n");`,
+  );
+
   machine.setup = (...flags) => {
     const env = {
       ...process.env,
@@ -76,13 +83,14 @@ memories = true
       "ProgramFiles(x86)": file("Program Files (x86)"),
       ZEN_EXE: write(file("zen"), ""),
       CHROME_EXE: write(file("chrome"), ""),
+      BROWSE_BIN: process.execPath,
       TEMP: home,
       TMP: home,
       TMPDIR: home,
     };
     delete env.XDG_BIN_HOME;
     delete env.XDG_CONFIG_HOME;
-    const result = spawnSync(process.execPath, [SETUP, "--skip-external", ...flags], { env, encoding: "utf8" });
+    const result = spawnSync(process.execPath, [SETUP, "--skip-external", ...flags], { cwd: home, env, encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
     return result.stdout;
   };
@@ -149,16 +157,36 @@ test("установка для одного CLI убирает старое в�
   assert.ok(fs.readFileSync(machine.codex, "utf8").includes("[mcp_servers.browse]"));
 });
 
-test("Zen настраивается, только если он основной; если это неизвестно, установщик просит спросить пользователя", (t) => {
+test("основной браузер спрашивают один раз, а при его смене прежний отключается от агентов", (t) => {
   const machine = machineWithOldSetup(t);
-  const userJs = fs.readFileSync(machine.userJs, "utf8");
+  const userJs = () => fs.readFileSync(machine.userJs, "utf8");
+  const original = userJs();
+  const promptIsOff = 'user_pref("remote.experimental.dynamicstart.prompt.enabled", false);';
 
   assert.match(machine.setup("--codex"), /ACTION: ask the user which browser is their main one/);
-  assert.equal(fs.readFileSync(machine.userJs, "utf8"), userJs);
-
-  assert.match(machine.setup("--codex", "--browser=chrome"), /Setting up the main browser: chrome/);
-  assert.equal(fs.readFileSync(machine.userJs, "utf8"), userJs);
+  assert.equal(userJs(), original);
 
   machine.setup("--codex", "--browser=zen");
-  assert.notEqual(fs.readFileSync(machine.userJs, "utf8"), userJs);
+  assert.ok(userJs().includes(promptIsOff));
+  assert.match(machine.setup("--codex"), /main browser: Zen/);
+
+  assert.match(machine.setup("--codex", "--browser=chrome"), /main browser: Chrome/);
+  assert.ok(userJs().startsWith(original) && !userJs().includes(promptIsOff));
+  assert.match(machine.setup("--codex"), /main browser: Chrome/);
+
+  machine.setup("--codex", "--browser=zen");
+  assert.ok(userJs().includes(promptIsOff));
+  assert.match(fs.readFileSync(machine.file("unpaired.log"), "utf8"), /0b9f3c1e\n$/);
+});
+
+test("config.toml, который пересохранили с Windows-переносами и массивом на несколько строк, остаётся корректным", (t) => {
+  const machine = machineWithOldSetup(t);
+  const read = () => fs.readFileSync(machine.codex, "utf8");
+  machine.setup("--codex", "--browser=zen");
+  const installed = read();
+
+  fs.writeFileSync(machine.codex, installed.replace(/^args = \["(.*browse-mcp.mjs)"\]$/m, 'args = [\n  "$1",\n]').replaceAll("\n", "\r\n"));
+  machine.setup("--codex");
+
+  assert.equal(read(), installed);
 });

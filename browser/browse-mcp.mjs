@@ -1,16 +1,21 @@
 #!/usr/bin/env node
-// MCP-сервер `browse` для агентов: включает управление Zen перед вызовом, которому оно нужно, остальное передаёт как есть.
+// MCP-сервер `browse` для агентов: перед вызовом готовит основной браузер пользователя, остальное передаёт как есть.
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { BROWSE_EXTENSION, findChrome, findProfileWith, isChromeRunning } from "./chrome.mjs";
 import { findZen, isOn, turnOn } from "./zen.mjs";
 
 const exeName = process.platform === "win32" ? "browse.exe" : "browse";
 const installed = path.join(process.env.XDG_BIN_HOME ?? path.join(os.homedir(), ".local", "bin"), exeName);
 const BROWSE = process.env.BROWSE_BIN ?? (fs.existsSync(installed) ? installed : exeName);
+// Основной браузер пользователя: сюда его записывает установщик.
+const MAIN_BROWSER = path.join(os.homedir(), ".local", "share", "agent-config", "browser", "main-browser");
+const CHROME_START_MS = 20_000;
+const CHOOSE_BROWSER = "run the agent-config installer with --browser=zen or --browser=chrome";
 
 const browse = spawn(BROWSE, ["mcp", ...process.argv.slice(2)], { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
 browse.on("error", (error) => {
@@ -34,15 +39,28 @@ async function* readLines(stream) {
  * Вызову `status` браузер тоже нужен: пока управление выключено, browse советует в нём перезапустить Zen.
  */
 async function prepareBrowser({ name, arguments: { tab, browser, action } = {} }) {
-  if (tab !== undefined || (name === "tabs" && action !== "new")) return;
-  const main = spawnSync(BROWSE, ["set", "browser"], { encoding: "utf8", windowsHide: true }).stdout ?? "";
-  const isZenMain = /zen/i.test(main);
-  if (browser && /zen/i.test(browser) !== isZenMain) {
-    throw new Error(
-      'Agents work only in the user\'s main browser: call again without "browser". The user can choose another main browser by running the agent-config installer with --browser=zen or --browser=chrome.',
-    );
+  if (tab != null || (name === "tabs" && action !== "new")) return;
+  const main = process.env.MAIN_BROWSER ?? (fs.existsSync(MAIN_BROWSER) && fs.readFileSync(MAIN_BROWSER, "utf8"));
+  if (!main) throw new Error(`The user's main browser is not chosen yet. Ask which one it is and ${CHOOSE_BROWSER}.`);
+  if (browser && /zen/i.test(browser) !== (main === "zen")) {
+    throw new Error(`Agents work only in the user's main browser: call again without "browser". To switch, the user can ${CHOOSE_BROWSER}.`);
   }
-  if (isZenMain) await prepareZen();
+  await (main === "zen" ? prepareZen() : prepareChrome());
+}
+
+/** Закрытый Chrome запускает и ждёт, пока его расширение подключится к browse. */
+async function prepareChrome() {
+  const chrome = findChrome();
+  if (!chrome || isChromeRunning(chrome)) return;
+  // Без профиля Chrome мог бы показать меню выбора профиля.
+  const profile = findProfileWith(chrome, BROWSE_EXTENSION);
+  const launcher = spawn(chrome.exe, profile ? [`--profile-directory=${profile}`] : [], { detached: true, stdio: "ignore" });
+  await once(launcher, "spawn");
+  launcher.unref();
+  for (const deadline = Date.now() + CHROME_START_MS; Date.now() < deadline; await sleep(300)) {
+    const { stdout } = spawnSync(BROWSE, ["status", "--json"], { encoding: "utf8", windowsHide: true });
+    if (JSON.parse(stdout).extension.connected) return;
+  }
 }
 
 let zen = null;

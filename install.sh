@@ -28,7 +28,7 @@ Options:
   --antigravity    Antigravity (~/.gemini/config)
   --opencode       OpenCode (~/.config/opencode)
   --browser=zen    The user's main browser, the only one agents control: zen or chrome
-  --browser=chrome (default: the choice of the previous install, or the only one installed)
+  --browser=chrome (default: the choice of the previous install)
   --skip-external  Skip fetching upstream superpowers, impeccable, remotion, rea, and browse
   -h, --help       Show this help
 EOF

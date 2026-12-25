@@ -15,8 +15,9 @@ Each CLI target is completely independent — installing one never creates or mo
 ├── antigravity/superpowers-rules-AGENTS.md  # Antigravity tool-mapping rule for superpowers
 ├── opencode/opencode.json               # OpenCode plugins & compaction (no providers)
 ├── browser/setup.mjs                    # Browser setup shared by both installers
-├── browser/browse-mcp.mjs               # `browse` MCP server for the CLIs: turns Zen remote control on when needed
+├── browser/browse-mcp.mjs               # `browse` MCP server for the CLIs: gets the main browser ready for the agent
 ├── browser/zen.mjs                      # Zen: profile lookup, prefs, remote control on/off
+├── browser/chrome.mjs                   # Chrome: where it is installed and whether it is open
 ├── browser/*.test.mjs                   # Setup and MCP server tests: node --test browser/
 ├── browser/e2e/installed.mjs            # End-to-end check of the installed setup in the main browser, run separately
 ├── browser/e2e/zen.mjs                  # End-to-end check on real Zen with a throwaway profile, run separately
@@ -67,7 +68,7 @@ Name the main browser at the first install; later installs remember it:
 ./install.sh --browser=zen        # or --browser=chrome
 ```
 
-Run it again with the other value to switch. If only one of the two is installed, the flag is not needed.
+Run it again with the other value to switch: the previous browser is disconnected from agents.
 
 The installer does everything, and running it again is safe:
 
@@ -79,7 +80,7 @@ The installer does everything, and running it again is safe:
 
 **How Zen works.** Remote control is off while you use the browser. The first agent call that opens a tab in Zen or asks for the browser status turns it on in the running Zen, without a restart or a prompt (a closed Zen is started). It turns itself off a minute after the last agent tab (or a tab opened from it) closes, or after 30 minutes without agent commands. Tabs an agent forgot are closed by browse after 10 minutes. While it is on, Zen shows a robot icon in the address bar.
 
-**How Chrome works.** The browse extension drives background tabs of the running Chrome; while an agent works, Chrome shows its debugging bar.
+**How Chrome works.** The browse extension drives background tabs of the running Chrome (a closed Chrome is started); while an agent works, Chrome shows its debugging bar.
 
 **What websites see.** `navigator.webdriver` stays `false`, and clicks and typing are real input events. In Zen agent tabs also count as visible in the background. This is the same browser with your history, so nothing is spoofed. A site can still react to behavior, for example dozens of pages a minute.
 
