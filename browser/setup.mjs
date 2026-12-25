@@ -29,7 +29,16 @@ const CALL_TIMEOUT_SEC = 600;
 
 const flags = new Set(process.argv.slice(2));
 const log = (message) => console.log(`\n==> ${message}`);
-const run = (command, args) => spawnSync(command, args, { encoding: "utf8", windowsHide: true });
+
+/** Вывод идёт в файл: browse оставляет после себя фоновый relay, который держал бы pipe открытым, и установка зависла бы. */
+function run(command, args) {
+  fs.mkdirSync(SERVER_DIR, { recursive: true });
+  const file = path.join(SERVER_DIR, "setup.log");
+  const output = fs.openSync(file, "w");
+  const { status, error } = spawnSync(command, args, { stdio: ["ignore", output, output], windowsHide: true });
+  fs.closeSync(output);
+  return { status, output: error ? error.message : fs.readFileSync(file, "utf8") };
+}
 
 function editJson(file, edit) {
   const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim() : "";
@@ -86,19 +95,19 @@ function installServer() {
   if (!flags.has("--skip-external")) {
     const args = ["-y", "@opencode/browse@latest", "install", "--agent", "none", "--no-open", "--no-wait"];
     const result = IS_WIN ? run("cmd.exe", ["/d", "/s", "/c", "npx.cmd", ...args]) : run("npx", args);
-    if (result.status !== 0) throw new Error(`browse was not installed:\n${result.stdout ?? ""}${result.stderr ?? result.error}`);
+    if (result.status !== 0) throw new Error(`browse was not installed:\n${result.output}`);
   }
   const here = path.dirname(fileURLToPath(import.meta.url));
   fs.mkdirSync(SERVER_DIR, { recursive: true });
   for (const file of ["browse-mcp.mjs", "zen.mjs"]) fs.copyFileSync(path.join(here, file), path.join(SERVER_DIR, file));
 
-  if (fs.existsSync(BROWSE)) console.log(`browse ${run(BROWSE, ["--version"]).stdout.trim()}: ${BROWSE}`);
+  if (fs.existsSync(BROWSE)) console.log(`browse ${run(BROWSE, ["--version"]).output.trim()}: ${BROWSE}`);
   else console.warn(`WARN: ${BROWSE} not found; run the installer without --skip-external`);
 }
 
 function registerServer() {
   // Homebrew при обновлении удаляет каталог старой версии, поэтому берём путь из PATH, а не process.execPath.
-  const node = IS_WIN ? process.execPath : run("which", ["node"]).stdout.trim();
+  const node = IS_WIN ? process.execPath : run("which", ["node"]).output.trim();
   const script = path.join(SERVER_DIR, "browse-mcp.mjs");
 
   if (flags.has("--claude")) {
@@ -138,7 +147,7 @@ function setupZen() {
   console.log(`${writePrefs(zen.profile) ? "Updated" : "Already set up:"} ${path.join(zen.profile, "user.js")}`);
   if (isRunning(zen) && !prefsApplied(zen)) console.log("ACTION: restart Zen once so it picks up the settings");
   // Выбор пользователя (`browse set browser ...`) не перезаписываем.
-  if (fs.existsSync(BROWSE) && run(BROWSE, ["set", "browser"]).stdout.includes("not set")) run(BROWSE, ["set", "browser", "zen"]);
+  if (fs.existsSync(BROWSE) && run(BROWSE, ["set", "browser"]).output.includes("not set")) run(BROWSE, ["set", "browser", "zen"]);
 }
 
 async function setupChrome() {
@@ -170,14 +179,14 @@ async function setupChrome() {
   }
 
   if (flags.has("--skip-external")) return;
-  if (run(BROWSE, ["pair", "--list"]).stdout.includes("profile ")) return console.log("Chrome is already paired with browse");
+  if (run(BROWSE, ["pair", "--list"]).output.includes("profile ")) return console.log("Chrome is already paired with browse");
   if (!hasExtension(CHROME_EXTENSION)) {
     console.log("ACTION: click 'Add to Chrome' on the page that has just opened in Chrome");
     spawn(chrome, [`https://chromewebstore.google.com/detail/${CHROME_EXTENSION}`], { detached: true, stdio: "ignore" }).unref();
     for (const deadline = Date.now() + CHROME_WAIT_MS; !hasExtension(CHROME_EXTENSION) && Date.now() < deadline; ) await sleep(1000);
   }
   const wait = hasExtension(CHROME_EXTENSION) || IS_MAC ? ["--wait-seconds", "60"] : ["--no-open", "--no-wait"];
-  console.log(run(BROWSE, ["install", "--agent", "none", ...wait]).stdout.split("\n").filter((line) => /^[✓!]/.test(line)).join("\n"));
+  console.log(run(BROWSE, ["install", "--agent", "none", ...wait]).output.split("\n").filter((line) => /^[✓!]/.test(line)).join("\n"));
   if (!hasExtension(CHROME_EXTENSION) && !IS_MAC) console.log("ACTION: Chrome is not connected yet; add the extension and run the installer again");
 }
 
