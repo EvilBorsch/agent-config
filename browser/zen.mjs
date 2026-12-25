@@ -144,9 +144,24 @@ async function startControl(noTabsMs, abandonedMs) {
   const { TabManager } = ChromeUtils.importESModule("chrome://remote/content/shared/TabManager.sys.mjs");
   const { windowManager } = ChromeUtils.importESModule("chrome://remote/content/shared/WindowManager.sys.mjs");
   const { setInterval, clearInterval } = ChromeUtils.importESModule("resource://gre/modules/Timer.sys.mjs");
+  const { HttpServer } = ChromeUtils.importESModule("chrome://remote/content/server/httpd.sys.mjs");
 
-  if (RemoteAgent.running) return;
-  await RemoteAgent.startAtRuntime({ isBrowserAutomation: false });
+  // Две сессии агента могут включать управление одновременно.
+  if (RemoteAgent.running || RemoteAgent.startedForAgent) return;
+  RemoteAgent.startedForAgent = true;
+  // Zen умеет только порт 9222, который часто занят отладочным Chrome. Берём случайный: browse прочтёт его в профиле.
+  const start = HttpServer.prototype._start;
+  HttpServer.prototype._start = function (port, host) {
+    return start.call(this, -1, host);
+  };
+  try {
+    await RemoteAgent.startAtRuntime({ isBrowserAutomation: false });
+  } catch (error) {
+    delete RemoteAgent.startedForAgent;
+    throw error;
+  } finally {
+    HttpServer.prototype._start = start;
+  }
 
   const agentTabs = new Set();
   // Фоновая вкладка агента остаётся видимой для страницы: не тормозит таймеры и не сообщает сайту, что скрыта.
@@ -196,6 +211,7 @@ async function startControl(noTabsMs, abandonedMs) {
     // Без этого Zen ждёт ответа клиента до 20 секунд и всё это время не даёт включить управление снова.
     for (const connection of Object.values(RemoteAgent.server._connections)) connection.close();
     await stopped;
+    delete RemoteAgent.startedForAgent;
   }, 1000);
 }
 
