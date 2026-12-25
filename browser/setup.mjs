@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Настройка браузеров для агентов, общая для install.sh и install.mjs. Повторный запуск безопасен.
-// node browser/setup.mjs [--claude] [--codex] [--antigravity] [--opencode] [--skip-external]
+// Настройка основного браузера для агентов, общая для install.sh и install.mjs. Повторный запуск безопасен.
+// node browser/setup.mjs [--browser=zen|--browser=chrome] [--claude] [--codex] [--antigravity] [--opencode] [--skip-external]
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -21,6 +21,21 @@ const CODEX_CONFIG = path.join(HOME, ".codex", "config.toml");
 const ANTIGRAVITY_CONFIG = path.join(HOME, ".gemini", "config", "mcp_config.json");
 const OPENCODE_CONFIG = path.join(HOME, ".config", "opencode", "opencode.json");
 
+const CHROME_EXE = [
+  process.env.CHROME_EXE,
+  ...(IS_WIN
+    ? [process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.LOCALAPPDATA]
+        .filter(Boolean)
+        .map((dir) => path.join(dir, "Google", "Chrome", "Application", "chrome.exe"))
+    : IS_MAC
+      ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
+      : ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable"]),
+].find((file) => file && fs.existsSync(file));
+const CHROME_DATA = IS_WIN
+  ? path.join(process.env.LOCALAPPDATA, "Google", "Chrome", "User Data")
+  : IS_MAC
+    ? path.join(HOME, "Library", "Application Support", "Google", "Chrome")
+    : path.join(HOME, ".config", "google-chrome");
 const CHROME_EXTENSION = "mfnicocicmmlkpjnaffgihfjhdgjkdjg";
 const PLAYWRIGHT_EXTENSION = "mmlmfjhmonkocbjadbfplnigmagldckm";
 const CHROME_WAIT_MS = 90_000;
@@ -61,6 +76,14 @@ function registerInCodex(server) {
   fs.writeFileSync(CODEX_CONFIG, updated, "utf8");
 }
 
+function hasChromeExtension(id) {
+  try {
+    return fs.readdirSync(CHROME_DATA).some((profile) => fs.existsSync(path.join(CHROME_DATA, profile, "Extensions", id)));
+  } catch {
+    return false; // Chrome не установлен или macOS не пускает в его профиль; тогда расширение найдёт сам browse.
+  }
+}
+
 /** Прежнее управление Chrome через Playwright: MCP-сервер `chrome`, его обёртка, токен и снимки страниц. */
 function removeOldChrome() {
   const isOld = (server) => JSON.stringify(server ?? "").includes("chrome-mcp");
@@ -96,6 +119,9 @@ function removeOldChrome() {
     if (!fs.existsSync(leftover)) continue;
     fs.rmSync(leftover, { recursive: true, force: true });
     console.log(`Removed ${leftover}`);
+  }
+  if (hasChromeExtension(PLAYWRIGHT_EXTENSION)) {
+    console.log(`ACTION: remove the old Playwright Extension: chrome://extensions/?id=${PLAYWRIGHT_EXTENSION}`);
   }
 }
 
@@ -142,66 +168,50 @@ function registerServer() {
   }
 }
 
+/** Браузер, названный при установке, выбранный в прошлый раз или единственный установленный. */
+function chooseBrowser() {
+  const asked = ["zen", "chrome"].find((name) => flags.has(`--browser=${name}`));
+  const saved = run(BROWSE, ["set", "browser"]).output.match(/browser is (zen|chrome)/)?.[1];
+  if (asked ?? saved) return asked ?? saved;
+  const hasZen = Boolean(findZen());
+  if (hasZen && CHROME_EXE) return null;
+  return hasZen ? "zen" : CHROME_EXE && "chrome";
+}
+
 function setupZen() {
   const zen = findZen();
-  if (!zen) return console.log("Zen is not installed, skipping");
+  if (!zen) return console.log("ACTION: Zen is not installed or was never opened; open it once and run the installer again");
   console.log(`${writePrefs(zen.profile) ? "Updated" : "Already set up:"} ${path.join(zen.profile, "user.js")}`);
   if (isRunning(zen) && !prefsApplied(zen)) console.log("ACTION: restart Zen once so it picks up the settings");
-  // Выбор пользователя (`browse set browser ...`) не перезаписываем.
-  if (fs.existsSync(BROWSE) && run(BROWSE, ["set", "browser"]).output.includes("not set")) run(BROWSE, ["set", "browser", "zen"]);
+  // Chrome мог быть основным раньше.
+  run(BROWSE, ["pair", "--revoke", "chrome"]);
 }
 
 async function setupChrome() {
-  const chrome = (
-    IS_WIN
-      ? [process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.LOCALAPPDATA]
-          .filter(Boolean)
-          .map((dir) => path.join(dir, "Google", "Chrome", "Application", "chrome.exe"))
-      : IS_MAC
-        ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
-        : ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable"]
-  ).find((file) => fs.existsSync(file));
-  if (!chrome) return console.log("Chrome is not installed, skipping");
-
-  const userData = IS_WIN
-    ? path.join(process.env.LOCALAPPDATA, "Google", "Chrome", "User Data")
-    : IS_MAC
-      ? path.join(HOME, "Library", "Application Support", "Google", "Chrome")
-      : path.join(HOME, ".config", "google-chrome");
-  const hasExtension = (id) => {
-    try {
-      return fs.readdirSync(userData).some((profile) => fs.existsSync(path.join(userData, profile, "Extensions", id)));
-    } catch {
-      return false; // macOS может не пускать в профиль Chrome; тогда расширение найдёт сам browse.
-    }
-  };
-  if (hasExtension(PLAYWRIGHT_EXTENSION)) {
-    console.log(`ACTION: remove the old Playwright Extension: chrome://extensions/?id=${PLAYWRIGHT_EXTENSION}`);
-  }
-
+  if (!CHROME_EXE) return console.log("ACTION: Chrome is not installed; install it and run the installer again");
   if (flags.has("--skip-external")) return;
   if (run(BROWSE, ["pair", "--list"]).output.includes("profile ")) return console.log("Chrome is already paired with browse");
-  if (!hasExtension(CHROME_EXTENSION)) {
+  if (!hasChromeExtension(CHROME_EXTENSION)) {
     console.log("ACTION: click 'Add to Chrome' on the page that has just opened in Chrome");
-    spawn(chrome, [`https://chromewebstore.google.com/detail/${CHROME_EXTENSION}`], { detached: true, stdio: "ignore" }).unref();
-    for (const deadline = Date.now() + CHROME_WAIT_MS; !hasExtension(CHROME_EXTENSION) && Date.now() < deadline; ) await sleep(1000);
+    spawn(CHROME_EXE, [`https://chromewebstore.google.com/detail/${CHROME_EXTENSION}`], { detached: true, stdio: "ignore" }).unref();
+    for (const deadline = Date.now() + CHROME_WAIT_MS; !hasChromeExtension(CHROME_EXTENSION) && Date.now() < deadline; ) await sleep(1000);
   }
-  const wait = hasExtension(CHROME_EXTENSION) || IS_MAC ? ["--wait-seconds", "60"] : ["--no-open", "--no-wait"];
+  const wait = hasChromeExtension(CHROME_EXTENSION) || IS_MAC ? ["--wait-seconds", "60"] : ["--no-open", "--no-wait"];
   console.log(run(BROWSE, ["install", "--agent", "none", ...wait]).output.split("\n").filter((line) => /^[✓!]/.test(line)).join("\n"));
-  if (!hasExtension(CHROME_EXTENSION) && !IS_MAC) console.log("ACTION: Chrome is not connected yet; add the extension and run the installer again");
+  if (!hasChromeExtension(CHROME_EXTENSION) && !IS_MAC) console.log("ACTION: Chrome is not connected yet; add the extension and run the installer again");
 }
 
-log("Installing browse (Zen and Chrome for agents)");
+log("Installing browse (browser control for agents)");
 installServer();
 log("Replacing the old Chrome setup");
 removeOldChrome();
 registerServer();
-log("Setting up Zen");
-try {
-  setupZen();
-} catch (error) {
-  // Например, macOS не пустила терминал в папку профиля. Chrome от этого не зависит.
-  console.log(`ACTION: Zen is not set up, fix this and run the installer again: ${error.message}`);
+
+const browser = chooseBrowser();
+if (browser) {
+  log(`Setting up the main browser: ${browser}`);
+  run(BROWSE, ["set", "browser", browser]);
+  await (browser === "zen" ? setupZen() : setupChrome());
+} else {
+  console.log("ACTION: ask the user which browser is their main one, then run the installer again with --browser=zen or --browser=chrome");
 }
-log("Setting up Chrome");
-await setupChrome();

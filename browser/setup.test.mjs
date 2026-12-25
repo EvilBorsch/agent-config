@@ -75,6 +75,7 @@ memories = true
       ProgramW6432: file("Program Files"),
       "ProgramFiles(x86)": file("Program Files (x86)"),
       ZEN_EXE: write(file("zen"), ""),
+      CHROME_EXE: write(file("chrome"), ""),
       TEMP: home,
       TMP: home,
       TMPDIR: home,
@@ -94,7 +95,7 @@ test("обновление заменяет старое управление Ch
   const machine = machineWithOldSetup(t);
   const script = machine.file(".local", "share", "agent-config", "browser", "browse-mcp.mjs");
 
-  machine.setup("--codex", "--antigravity", "--opencode");
+  machine.setup("--browser=zen", "--codex", "--antigravity", "--opencode");
 
   for (const file of machine.oldFiles) assert.ok(!fs.existsSync(file), file);
   assert.ok(fs.existsSync(script));
@@ -123,7 +124,7 @@ test("обновление заменяет старое управление Ch
 test("повторная установка ничего не меняет, в том числе настройки browse, которые добавил пользователь", (t) => {
   const machine = machineWithOldSetup(t);
   const files = [machine.codex, machine.antigravity, machine.opencode, machine.userJs];
-  const flags = ["--codex", "--antigravity", "--opencode"];
+  const flags = ["--browser=zen", "--codex", "--antigravity", "--opencode"];
 
   machine.setup(...flags);
   fs.appendFileSync(machine.codex, 'enabled = false\n\n[mcp_servers.browse.tools.execute]\napproval_mode = "approve"\n');
@@ -146,4 +147,18 @@ test("установка для одного CLI убирает старое в�
   assert.deepEqual(readJson(machine.antigravity).mcpServers, { chrome: foreign });
   assert.deepEqual(Object.keys(readJson(machine.opencode).mcp), ["rea"]);
   assert.ok(fs.readFileSync(machine.codex, "utf8").includes("[mcp_servers.browse]"));
+});
+
+test("Zen настраивается, только если он основной; если это неизвестно, установщик просит спросить пользователя", (t) => {
+  const machine = machineWithOldSetup(t);
+  const userJs = fs.readFileSync(machine.userJs, "utf8");
+
+  assert.match(machine.setup("--codex"), /ACTION: ask the user which browser is their main one/);
+  assert.equal(fs.readFileSync(machine.userJs, "utf8"), userJs);
+
+  assert.match(machine.setup("--codex", "--browser=chrome"), /Setting up the main browser: chrome/);
+  assert.equal(fs.readFileSync(machine.userJs, "utf8"), userJs);
+
+  machine.setup("--codex", "--browser=zen");
+  assert.notEqual(fs.readFileSync(machine.userJs, "utf8"), userJs);
 });

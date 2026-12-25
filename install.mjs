@@ -19,6 +19,7 @@ let doOpencode = false;
 let doDetected = false;
 let skipExternal = false;
 let anyTarget = false;
+let mainBrowser = "";
 
 function usage() {
   console.log(`Usage: node install.mjs [options]
@@ -34,6 +35,8 @@ Options:
   --codex          Codex CLI (~/.codex, ~/.agents/skills)
   --antigravity    Antigravity (~/.gemini/config)
   --opencode       OpenCode (~/.config/opencode)
+  --browser=zen    The user's main browser, the only one agents control: zen or chrome
+  --browser=chrome (default: the choice of the previous install, or the only one installed)
   --skip-external  Skip fetching upstream superpowers, impeccable, remotion, rea, and browse
   -h, --help       Show this help`);
 }
@@ -57,6 +60,10 @@ for (const arg of process.argv.slice(2)) {
       break;
     case "--opencode":
       doOpencode = anyTarget = true;
+      break;
+    case "--browser=zen":
+    case "--browser=chrome":
+      mainBrowser = arg;
       break;
     case "--skip-external":
       skipExternal = true;
@@ -485,6 +492,7 @@ try {
     ...Object.entries({ claude: doClaude, codex: doCodex, antigravity: doAntigravity, opencode: doOpencode, "skip-external": skipExternal })
       .filter(([, enabled]) => enabled)
       .map(([name]) => `--${name}`),
+    ...(mainBrowser ? [mainBrowser] : []),
   ]);
   log("Done!");
 } finally {

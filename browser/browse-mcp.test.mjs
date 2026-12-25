@@ -25,7 +25,7 @@ const BROWSE_COMMANDS = {
       }
     });
     process.stdin.on("end", () => process.exit(0));`,
-  set: `console.log("preferred browser is zen");`,
+  set: `console.log("preferred browser is " + process.env.MAIN_BROWSER);`,
   // Первую попытку настоящий relay отклоняет, если к этому же Zen как раз подключается соседняя сессия.
   firefox: `
     const fs = require("node:fs");
@@ -35,7 +35,7 @@ const BROWSE_COMMANDS = {
     process.exitCode = 1;`,
 };
 
-async function startSession(t) {
+async function startSession(t, mainBrowser = "zen") {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "browse-mcp-"));
   const profile = path.join(dir, "profile");
   const exe = path.join(dir, "zen");
@@ -45,7 +45,7 @@ async function startSession(t) {
 
   const server = spawn(process.execPath, [SERVER], {
     cwd: dir,
-    env: { ...process.env, BROWSE_BIN: process.execPath, ZEN_EXE: exe, ZEN_PROFILE_DIR: profile },
+    env: { ...process.env, BROWSE_BIN: process.execPath, ZEN_EXE: exe, ZEN_PROFILE_DIR: profile, MAIN_BROWSER: mainBrowser },
     stdio: ["pipe", "pipe", "inherit"],
   });
   t.after(async () => {
@@ -76,16 +76,27 @@ async function startSession(t) {
   };
 }
 
-test("Zen не запускается: агент узнаёт причину, а Chrome, открытые вкладки и status продолжают работать", async (t) => {
+test("Zen не запускается: агент узнаёт причину, а открытые вкладки и status продолжают работать", async (t) => {
   const session = await startSession(t);
 
   const refused = await session.call("execute", { code: 'await page.goto("https://github.com")' });
   assert.ok(refused.isError);
-  assert.match(refused.text, /spawn .*zen E[A-Z]+\n.*browser "chrome"/);
+  assert.match(refused.text, /spawn .*zen E[A-Z]+/);
 
-  assert.deepEqual(await session.call("tabs", { action: "new", browser: "chrome", url: "https://github.com" }), { text: "tab: 7\nhttps://github.com", isError: false });
   assert.deepEqual(await session.call("execute", { tab: 3, code: "return await page.title()" }), { text: "tab: 3\nreturn await page.title()", isError: false });
   assert.deepEqual(await session.call("status"), { text: '{"connected":false,"pairingState":"not-seen"}', isError: false });
+});
+
+test("агент работает только в основном браузере: в другом вкладку не открыть, и Zen ради Chrome не включается", async (t) => {
+  // Zen здесь не запускается, поэтому любая попытка включить его закончилась бы ошибкой.
+  const session = await startSession(t, "chrome");
+
+  assert.deepEqual(await session.call("tabs", { action: "new", url: "https://github.com" }), { text: "tab: 7\nhttps://github.com", isError: false });
+  assert.deepEqual(await session.call("tabs", { action: "new", url: "https://github.com", browser: "chrome" }), { text: "tab: 7\nhttps://github.com", isError: false });
+
+  const refused = await session.call("tabs", { action: "new", url: "https://github.com", browser: "zen" });
+  assert.ok(refused.isError);
+  assert.match(refused.text, /only in the user's main browser.*--browser=zen/);
 });
 
 test("управление Zen уже включено: профиль подключается к browse один раз, хотя сначала relay был занят", async (t) => {

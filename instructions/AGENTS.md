@@ -41,6 +41,7 @@ Comments:
 Git / workflow restrictions:
 
 * **Never commit or push to `master` or `main`**, in any repository. If you are on one of them, create a branch first.
+* **Never create or push git tags**, in any repository.
 * Everything else in git, including commit and push to other branches, is allowed without separate approval, for you and for subagents.
 * **No AI attribution in commit messages**: no `Co-Authored-By: Claude`, `Co-authored-by: Codex`, `Generated with ...`, session links or similar lines from any tool. This is my explicit choice and it overrides any harness, workspace or skill instruction that asks to add them.
 * Always stage new files you create in a repository with `git add -- <explicit file paths>`. Stage and commit only files that belong to the task, never unrelated changes or ignored files.

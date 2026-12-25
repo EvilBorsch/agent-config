@@ -10,6 +10,7 @@ DO_OPENCODE=false
 DO_DETECTED=false
 SKIP_EXTERNAL=false
 ANY_TARGET=false
+MAIN_BROWSER=""
 
 usage() {
   cat <<'EOF'
@@ -26,6 +27,8 @@ Options:
   --codex          Codex CLI (~/.codex, ~/.agents/skills)
   --antigravity    Antigravity (~/.gemini/config)
   --opencode       OpenCode (~/.config/opencode)
+  --browser=zen    The user's main browser, the only one agents control: zen or chrome
+  --browser=chrome (default: the choice of the previous install, or the only one installed)
   --skip-external  Skip fetching upstream superpowers, impeccable, remotion, rea, and browse
   -h, --help       Show this help
 EOF
@@ -41,6 +44,7 @@ while [[ $# -gt 0 ]]; do
     --codex) DO_CODEX=true; ANY_TARGET=true ;;
     --antigravity) DO_ANTIGRAVITY=true; ANY_TARGET=true ;;
     --opencode) DO_OPENCODE=true; ANY_TARGET=true ;;
+    --browser=zen|--browser=chrome) MAIN_BROWSER="$1" ;;
     --skip-external) SKIP_EXTERNAL=true ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
@@ -447,9 +451,10 @@ if command -v node >/dev/null 2>&1; then
   [[ "$DO_ANTIGRAVITY" == "true" ]] && browser_flags+=(--antigravity)
   [[ "$DO_OPENCODE" == "true" ]] && browser_flags+=(--opencode)
   [[ "$SKIP_EXTERNAL" == "true" ]] && browser_flags+=(--skip-external)
+  [[ -n "$MAIN_BROWSER" ]] && browser_flags+=("$MAIN_BROWSER")
   node "$REPO_DIR/browser/setup.mjs" "${browser_flags[@]}"
 else
-  echo "WARN: node not found; install Node.js and rerun to give agents Zen and Chrome" >&2
+  echo "WARN: node not found; install Node.js and rerun to give agents a browser" >&2
 fi
 
 log "Done!"

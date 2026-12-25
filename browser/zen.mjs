@@ -11,6 +11,7 @@ const HOME = os.homedir();
 const IS_WIN = process.platform === "win32";
 const IS_MAC = process.platform === "darwin";
 
+const FLATPAK_ID = "app.zen_browser.zen";
 const TURN_ON_TIMEOUT_MS = 45_000;
 // Управление выключается, когда у агента не осталось вкладок или он давно ничего не делал.
 const NO_TABS_MS = Number(process.env.ZEN_NO_TABS_MS ?? 60_000);
@@ -40,7 +41,9 @@ export function findZen() {
       ? ["/Applications", path.join(HOME, "Applications")].flatMap((dir) =>
           ["Zen.app", "Zen Browser.app"].map((app) => path.join(dir, app, "Contents", "MacOS", "zen")),
         )
-      : (process.env.PATH ?? "").split(path.delimiter).flatMap((dir) => [path.join(dir, "zen-browser"), path.join(dir, "zen")]);
+      : [...process.env.PATH.split(path.delimiter), path.join(HOME, ".local", "bin"), "/var/lib/flatpak/exports/bin", path.join(HOME, ".local", "share", "flatpak", "exports", "bin")].flatMap(
+          (dir) => ["zen-browser", "zen", FLATPAK_ID].map((name) => path.join(dir, name)),
+        );
   const exe = [process.env.ZEN_EXE, ...candidates].find((file) => file && fs.existsSync(file));
   if (!exe) return null;
 
@@ -52,7 +55,9 @@ export function findZen() {
     ? [path.join(process.env.APPDATA, "zen")]
     : IS_MAC
       ? [path.join(HOME, "Library", "Application Support", "zen")]
-      : [path.join(HOME, ".zen"), path.join(HOME, ".var", "app", "app.zen_browser.zen", ".zen")];
+      : exe.endsWith(FLATPAK_ID)
+        ? [".zen", "config/zen", "zen"].map((dir) => path.join(HOME, ".var", "app", FLATPAK_ID, dir))
+        : [path.join(HOME, ".zen"), path.join(process.env.XDG_CONFIG_HOME ?? path.join(HOME, ".config"), "zen")];
   for (const root of roots) {
     const ini = path.join(root, "profiles.ini");
     if (!fs.existsSync(ini)) continue;
@@ -118,6 +123,10 @@ export async function turnOn(zen) {
     throw new Error("Zen was started before the agent settings were installed. Ask the user to restart Zen once.");
   }
 
+  // На macOS Zen, получив команду, выходит на передний план. Потом вернём туда программу, в которой работает пользователь.
+  const frontAppScript = 'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier.js';
+  const frontApp = IS_MAC && spawnSync("osascript", ["-l", "JavaScript", "-e", frontAppScript], { encoding: "utf8" }).stdout.trim();
+
   const port = await freePort();
   const launcher = spawn(zen.exe, [...zen.args, "--start-debugger-server", String(port)], { detached: true, stdio: "ignore" });
   await once(launcher, "spawn");
@@ -137,6 +146,7 @@ export async function turnOn(zen) {
     throw new Error(`Couldn't turn on remote control in Zen: ${problem}`);
   } finally {
     closeDebugPort(port);
+    if (frontApp) spawnSync("open", ["-b", frontApp]);
   }
 }
 

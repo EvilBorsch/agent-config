@@ -30,16 +30,19 @@ async function* readLines(stream) {
 }
 
 /**
- * Zen нужен вызову, который откроет в нём вкладку: в названном браузере или в выбранном по умолчанию.
- * И вызову `status`: пока управление выключено, browse советует в нём перезапустить Zen.
+ * Готовит основной браузер пользователя к вызову, который откроет в нём вкладку; в другом браузере агент не работает.
+ * Вызову `status` браузер тоже нужен: пока управление выключено, browse советует в нём перезапустить Zen.
  */
-function needsZen({ method, params }) {
-  if (method !== "tools/call") return false;
-  const { tab, browser, action } = params.arguments ?? {};
-  if (tab !== undefined || (params.name === "tabs" && action !== "new")) return false;
-  if (browser) return /zen/i.test(browser);
-  const preferred = spawnSync(BROWSE, ["set", "browser"], { encoding: "utf8", windowsHide: true }).stdout ?? "";
-  return /zen|not set/i.test(preferred);
+async function prepareBrowser({ name, arguments: { tab, browser, action } = {} }) {
+  if (tab !== undefined || (name === "tabs" && action !== "new")) return;
+  const main = spawnSync(BROWSE, ["set", "browser"], { encoding: "utf8", windowsHide: true }).stdout ?? "";
+  const isZenMain = /zen/i.test(main);
+  if (browser && /zen/i.test(browser) !== isZenMain) {
+    throw new Error(
+      'Agents work only in the user\'s main browser: call again without "browser". The user can choose another main browser by running the agent-config installer with --browser=zen or --browser=chrome.',
+    );
+  }
+  if (isZenMain) await prepareZen();
 }
 
 let zen = null;
@@ -75,13 +78,13 @@ async function prepareZen() {
 
 for await (const line of readLines(process.stdin)) {
   const message = JSON.parse(line);
-  if (needsZen(message)) {
+  if (message.method === "tools/call") {
     try {
-      await prepareZen();
+      await prepareBrowser(message.params);
     } catch (error) {
       if (message.params.name !== "status") {
-        const text = `${error.message}\nTo work in Chrome instead, open a tab there with the tabs tool: action "new", browser "chrome".`;
-        process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { isError: true, content: [{ type: "text", text }] } })}\n`);
+        const result = { isError: true, content: [{ type: "text", text: error.message }] };
+        process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: message.id, result })}\n`);
         continue;
       }
     }

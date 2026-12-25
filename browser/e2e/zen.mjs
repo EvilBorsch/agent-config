@@ -5,12 +5,11 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
-import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { startAgent, startSite, step } from "./harness.mjs";
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "browse-zen-e2e-"));
 Object.assign(process.env, {
@@ -24,70 +23,13 @@ const { findZen, isOn, writePrefs } = await import("../zen.mjs");
 const zen = findZen();
 const BROWSE = process.env.BROWSE_BIN ?? path.join(os.homedir(), ".local", "bin", process.platform === "win32" ? "browse.exe" : "browse");
 
-const visits = [];
-const reports = {};
-const site = http.createServer((request, response) => {
-  if (request.url === "/favicon.ico") return response.writeHead(404).end();
-  if (request.url.startsWith("/report?")) {
-    const { page, ...report } = JSON.parse(decodeURIComponent(request.url.slice("/report?".length)));
-    reports[page] = report;
-    return response.writeHead(204).end();
-  }
-  visits.push({ url: request.url, cookie: request.headers.cookie });
-  const headers = { "content-type": "text/html" };
-  if (request.url === "/login") headers["set-cookie"] = "session=user-login; Path=/";
-  response.writeHead(200, headers).end(`<title>${request.url}</title><button id="b">ok</button><input id="i"><a id="link" href="/popup" target="_blank">link</a><script>
-    const trusted = {}; let frames = 0;
-    (function frame() { frames++; requestAnimationFrame(frame); })();
-    for (const type of ["mousedown", "click", "keydown"]) addEventListener(type, (event) => {
-      trusted[type] = event.isTrusted;
-      const report = { page: location.pathname, webdriver: navigator.webdriver, visibility: document.visibilityState, animated: frames > 5, ...trusted };
-      fetch("/report?" + encodeURIComponent(JSON.stringify(report)));
-    }, true);
-  </script>`);
-});
-await new Promise((resolve) => site.listen(0, "127.0.0.1", resolve));
-const base = `http://127.0.0.1:${site.address().port}`;
-
-/** Сессия агента: тот же процесс и тот же протокол, которыми пользуются CLI. */
-function startAgent() {
-  const server = spawn(process.execPath, [fileURLToPath(new URL("../browse-mcp.mjs", import.meta.url))], { stdio: ["pipe", "pipe", "inherit"] });
-  const waiting = new Map();
-  createInterface({ input: server.stdout }).on("line", (line) => {
-    const message = JSON.parse(line);
-    waiting.get(message.id)?.(message.result);
-  });
-  let id = 0;
-  const request = (method, params) =>
-    new Promise((resolve) => {
-      waiting.set(++id, resolve);
-      server.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
-    });
-  request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "claude-code", version: "e2e" } });
-  return {
-    async call(name, args) {
-      const { content, isError } = await request("tools/call", { name, arguments: args });
-      const text = content.map((part) => part.text ?? "").join("\n");
-      assert.ok(!isError, text);
-      return text;
-    },
-    stop: () => server.stdin.end(),
-  };
-}
-
-const open = (agent, url) =>
-  agent.call("execute", { code: `await page.goto("${base}${url}"); await page.click("#b"); await page.type("#i", "hi"); return await page.title();` });
+const { base, visits, reports, stop: stopSite } = await startSite();
 const waitUntilOff = async () => {
   for (const started = Date.now(); Date.now() - started < 15_000; await sleep(200)) if (!(await isOn(zen))) return Date.now() - started;
   assert.fail("управление не выключилось");
 };
-const step = async (name, run) => {
-  const started = Date.now();
-  const details = await run();
-  console.log(`✓ ${name} (${Date.now() - started} мс)${details ? `\n    ${details}` : ""}`);
-};
-
-const agents = [startAgent(), startAgent()];
+const MCP_SERVER = fileURLToPath(new URL("../browse-mcp.mjs", import.meta.url));
+const agents = [startAgent(MCP_SERVER), startAgent(MCP_SERVER)];
 let tabs;
 try {
   await step("пользователь открыл Zen как обычно и вошёл на сайт; управление выключено", async () => {
@@ -101,14 +43,13 @@ try {
     assert.equal(await isOn(zen), false);
   });
 
-  await step("вызов для Chrome не включает управление Zen", async () => {
-    await assert.rejects(agents[0].call("tabs", { action: "new", url: `${base}/chrome`, browser: "chrome" }), /chrome/i);
+  await step("в другом браузере агент не работает: вызов отклонён, управление Zen не включилось", async () => {
+    await assert.rejects(agents[0].call("tabs", { action: "new", url: `${base}/chrome`, browser: "chrome" }), /only in the user's main browser/);
     assert.equal(await isOn(zen), false);
   });
 
   await step("два агента одновременно работают в этом же Zen под логином пользователя", async () => {
-    const results = await Promise.all([open(agents[0], "/a"), open(agents[1], "/b")]);
-    tabs = results.map((text) => Number(text.match(/tab:\s*(\d+)/)[1]));
+    tabs = await Promise.all([agents[0].open(`${base}/a`), agents[1].open(`${base}/b`)]);
     assert.notEqual(tabs[0], tabs[1]);
     for (const url of ["/a", "/b"]) {
       assert.match(visits.find((v) => v.url === url).cookie, /session=user-login/);
@@ -141,13 +82,15 @@ try {
     return `через ${await waitUntilOff()} мс`;
   });
 
-  await step("следующий вызов снова включает управление", () => open(agents[0], "/again"));
+  await step("следующий вызов снова включает управление", async () => {
+    await agents[0].open(`${base}/again`);
+    assert.equal(reports["/again"].click, true);
+  });
 } finally {
   for (const agent of agents) agent.stop();
   spawnSync(BROWSE, ["disconnect"], { windowsHide: true });
   const token = fs.readFileSync(path.join(process.env.OPENCODE_BROWSER_HOME, "relay-token"), "utf8").trim();
   await fetch(`http://127.0.0.1:${process.env.OPENCODE_BROWSER_PORT}/shutdown`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: "{}" });
-  site.closeAllConnections();
-  site.close();
+  stopSite();
   console.log(`Окно Zen с временным профилем можно закрыть. Файлы проверки: ${TMP}`);
 }
