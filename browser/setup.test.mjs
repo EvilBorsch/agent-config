@@ -25,7 +25,11 @@ function machineWithOldSetup(t) {
 
   const machine = {
     file,
-    oldFiles: [write(oldBin, "npx @playwright/mcp@latest"), write(file(".config", "chrome-mcp", "extension-token"), "token")],
+    oldFiles: [
+      write(oldBin, "npx @playwright/mcp@latest"),
+      write(file(".config", "chrome-mcp", "extension-token"), "token"),
+      write(file(".local", "bin", "browse.exe.old-1140356646"), "browse 0.5.1"),
+    ],
     codex: write(
       file(".codex", "config.toml"),
       `model = "gpt-6.1-sol"

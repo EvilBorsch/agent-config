@@ -110,6 +110,15 @@ function installServer() {
     const result = IS_WIN ? run("cmd.exe", ["/d", "/s", "/c", "npx.cmd", ...args]) : run("npx", args);
     if (result.status !== 0) throw new Error(`browse was not installed:\n${result.output}`);
   }
+  // На Windows browse при каждой установке откладывает прежний exe рядом и сам его не убирает.
+  for (const name of fs.existsSync(BIN_DIR) ? fs.readdirSync(BIN_DIR) : []) {
+    if (!name.startsWith("browse.exe.old-")) continue;
+    try {
+      fs.rmSync(path.join(BIN_DIR, name));
+    } catch {
+      // Копию держит работающая сессия агента: уберём при следующей установке.
+    }
+  }
   const here = path.dirname(fileURLToPath(import.meta.url));
   fs.mkdirSync(SERVER_DIR, { recursive: true });
   for (const file of ["browse-mcp.mjs", "zen.mjs", "chrome.mjs"]) fs.copyFileSync(path.join(here, file), path.join(SERVER_DIR, file));
