@@ -1,4 +1,4 @@
-Write **clean, easy-to-understand, production-ready Go code**.
+Write **clean, easy-to-understand, production-ready code**.
 
 Priorities:
 
@@ -10,7 +10,7 @@ Priorities:
 * TDD applies at the usecase/module level: the first failing test is a business scenario through the usecase with mocked external boundaries. Do not write per-function tests just to satisfy TDD; "every new function has a test" is replaced by "every business scenario has a test".
 * In `writing-plans`, size tasks so that each task's failing test is a usecase-level scenario.
 * **Mock outputs must be as close as possible to what the service really receives from that dependency in that situation**: the same structure, realistic values and real error texts, not a simplified stub.
-* Mocks: `mockery` where the repo already uses it (config in `.mockery.yaml`, generation via `go generate`), assertions via `testify`. Do not hand-write mocks; if an interface has no mock yet, add it to `.mockery.yaml` and regenerate.
+* Mocks and assertions: use the mock generator and the assertion library the repo already uses. Do not hand-write mocks; if a dependency has no mock yet, add it to the generator config and regenerate.
 
 Code style requirements:
 
@@ -22,7 +22,7 @@ Code style requirements:
 
 Validation and checks:
 
-* Use the **validator** library for validation.
+* Use a **validation library** for validation, the one the repo already uses.
 * Do **not** add defensive checks for impossible or unrealistic states just to be safe.
 * Do **not** bloat the code with redundant nil checks, zero-value checks, or similar guards when such states are not realistically expected in this project.
 * Add only those checks that are justified by real execution paths or domain logic.
@@ -74,4 +74,4 @@ Completion requirements:
 
 General expectation:
 
-* The final solution should feel like code written by a strong senior Go developer: **concise, practical, maintainable, and without unnecessary abstractions or boilerplate**.
+* The final solution should feel like code written by a strong senior developer: **concise, practical, maintainable, and without unnecessary abstractions or boilerplate**.

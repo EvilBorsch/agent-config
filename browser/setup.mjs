@@ -1,0 +1,192 @@
+#!/usr/bin/env node
+// Настройка браузеров для агентов, общая для install.sh и install.mjs. Повторный запуск безопасен.
+// node browser/setup.mjs [--claude] [--codex] [--antigravity] [--opencode] [--skip-external]
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { findZen, isRunning, prefsApplied, writePrefs } from "./zen.mjs";
+
+const HOME = os.homedir();
+const IS_WIN = process.platform === "win32";
+const IS_MAC = process.platform === "darwin";
+const BIN_DIR = process.env.XDG_BIN_HOME ?? path.join(HOME, ".local", "bin");
+const BROWSE = path.join(BIN_DIR, IS_WIN ? "browse.exe" : "browse");
+const SERVER_DIR = path.join(HOME, ".local", "share", "agent-config", "browser");
+
+const CLAUDE_CONFIG = path.join(HOME, ".claude.json");
+const CODEX_CONFIG = path.join(HOME, ".codex", "config.toml");
+const ANTIGRAVITY_CONFIG = path.join(HOME, ".gemini", "config", "mcp_config.json");
+const OPENCODE_CONFIG = path.join(HOME, ".config", "opencode", "opencode.json");
+
+const CHROME_EXTENSION = "mfnicocicmmlkpjnaffgihfjhdgjkdjg";
+const PLAYWRIGHT_EXTENSION = "mmlmfjhmonkocbjadbfplnigmagldckm";
+const CHROME_WAIT_MS = 90_000;
+// Агент может ждать, пока пользователь войдёт на сайт или подтвердит платёж.
+const CALL_TIMEOUT_SEC = 600;
+
+const flags = new Set(process.argv.slice(2));
+const log = (message) => console.log(`\n==> ${message}`);
+const run = (command, args) => spawnSync(command, args, { encoding: "utf8", windowsHide: true });
+
+function editJson(file, edit) {
+  const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim() : "";
+  const config = text ? JSON.parse(text) : {};
+  edit(config);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+}
+
+/** Заменяет секцию `[mcp_servers.<name>]` в config.toml вместе с вложенными; пустой block её удаляет. */
+function editCodexServer(name, block) {
+  const text = fs.existsSync(CODEX_CONFIG) ? fs.readFileSync(CODEX_CONFIG, "utf8") : "";
+  const section = new RegExp(`^\\[mcp_servers\\.${name}(\\.[^\\]]+)?\\]\\r?\\n[\\s\\S]*?(?=^\\[|(?![\\s\\S]))`, "gm");
+  const rest = text.replace(section, "").trimEnd();
+  fs.mkdirSync(path.dirname(CODEX_CONFIG), { recursive: true });
+  fs.writeFileSync(CODEX_CONFIG, `${[rest, block].filter(Boolean).join("\n\n")}\n`, "utf8");
+}
+
+/** Прежнее управление Chrome через Playwright: MCP-сервер `chrome`, его обёртка, токен и снимки страниц. */
+function removeOldChrome() {
+  const isOld = (server) => JSON.stringify(server ?? "").includes("chrome-mcp");
+  const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
+
+  if (read(CLAUDE_CONFIG).includes("chrome-mcp") && isOld(JSON.parse(read(CLAUDE_CONFIG)).mcpServers?.chrome)) {
+    if (run("claude", ["mcp", "remove", "-s", "user", "chrome"]).status !== 0) {
+      console.warn("WARN: run 'claude mcp remove -s user chrome' to remove the old Chrome server from Claude Code");
+    }
+  }
+  if (/^\[mcp_servers\.chrome\]\r?\n(?:(?!^\[)[\s\S])*?chrome-mcp/m.test(read(CODEX_CONFIG))) editCodexServer("chrome", "");
+  if (read(ANTIGRAVITY_CONFIG).includes("chrome-mcp")) {
+    editJson(ANTIGRAVITY_CONFIG, (config) => {
+      if (isOld(config.mcpServers?.chrome)) delete config.mcpServers.chrome;
+    });
+  }
+  if (read(OPENCODE_CONFIG).includes("chrome-mcp")) {
+    editJson(OPENCODE_CONFIG, (config) => {
+      for (const servers of [config.mcp, config.mcp?.servers]) if (isOld(servers?.chrome)) delete servers.chrome;
+    });
+  }
+
+  for (const leftover of [
+    path.join(HOME, ".local", "bin", "chrome-mcp"),
+    path.join(HOME, ".local", "bin", "chrome-mcp.cmd"),
+    path.join(process.env.XDG_CONFIG_HOME ?? path.join(HOME, ".config"), "chrome-mcp"),
+    path.join(os.tmpdir(), "chrome-mcp"),
+  ]) {
+    if (!fs.existsSync(leftover)) continue;
+    fs.rmSync(leftover, { recursive: true, force: true });
+    console.log(`Removed ${leftover}`);
+  }
+}
+
+function installServer() {
+  if (!flags.has("--skip-external")) {
+    const args = ["-y", "@opencode/browse@latest", "install", "--agent", "none", "--no-open", "--no-wait"];
+    const result = IS_WIN ? run("cmd.exe", ["/d", "/s", "/c", "npx.cmd", ...args]) : run("npx", args);
+    if (result.status !== 0) throw new Error(`browse was not installed:\n${result.stdout ?? ""}${result.stderr ?? result.error}`);
+  }
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  fs.mkdirSync(SERVER_DIR, { recursive: true });
+  for (const file of ["browse-mcp.mjs", "zen.mjs"]) fs.copyFileSync(path.join(here, file), path.join(SERVER_DIR, file));
+
+  if (fs.existsSync(BROWSE)) console.log(`browse ${run(BROWSE, ["--version"]).stdout.trim()}: ${BROWSE}`);
+  else console.warn(`WARN: ${BROWSE} not found; run the installer without --skip-external`);
+}
+
+function registerServer() {
+  // Homebrew при обновлении удаляет каталог старой версии, поэтому берём путь из PATH, а не process.execPath.
+  const node = IS_WIN ? process.execPath : run("which", ["node"]).stdout.trim();
+  const script = path.join(SERVER_DIR, "browse-mcp.mjs");
+
+  if (flags.has("--claude")) {
+    run("claude", ["mcp", "remove", "-s", "user", "browse"]);
+    if (run("claude", ["mcp", "add", "-s", "user", "browse", "--", node, script]).status !== 0) {
+      console.warn(`WARN: run 'claude mcp add -s user browse -- "${node}" "${script}"' after installing Claude Code`);
+    }
+  }
+  if (flags.has("--codex")) {
+    editCodexServer(
+      "browse",
+      [
+        "[mcp_servers.browse]",
+        `command = ${JSON.stringify(node)}`,
+        `args = [${JSON.stringify(script)}]`,
+        "startup_timeout_sec = 60",
+        `tool_timeout_sec = ${CALL_TIMEOUT_SEC}`,
+      ].join("\n"),
+    );
+  }
+  if (flags.has("--antigravity")) {
+    editJson(ANTIGRAVITY_CONFIG, (config) => {
+      config.mcpServers = { ...config.mcpServers, browse: { command: node, args: [script], timeoutSeconds: CALL_TIMEOUT_SEC } };
+    });
+  }
+  if (flags.has("--opencode")) {
+    editJson(OPENCODE_CONFIG, (config) => {
+      const browse = { type: "local", command: [node, script], timeout: { startup: 60_000, execution: CALL_TIMEOUT_SEC * 1000 } };
+      config.mcp = { ...config.mcp, servers: { ...config.mcp?.servers, browse } };
+    });
+  }
+}
+
+function setupZen() {
+  const zen = findZen();
+  if (!zen) return console.log("Zen is not installed, skipping");
+  console.log(`${writePrefs(zen.profile) ? "Updated" : "Already set up:"} ${path.join(zen.profile, "user.js")}`);
+  if (isRunning(zen) && !prefsApplied(zen)) console.log("ACTION: restart Zen once so it picks up the settings");
+  // Выбор пользователя (`browse set browser ...`) не перезаписываем.
+  if (fs.existsSync(BROWSE) && run(BROWSE, ["set", "browser"]).stdout.includes("not set")) run(BROWSE, ["set", "browser", "zen"]);
+}
+
+async function setupChrome() {
+  const chrome = (
+    IS_WIN
+      ? [process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.LOCALAPPDATA]
+          .filter(Boolean)
+          .map((dir) => path.join(dir, "Google", "Chrome", "Application", "chrome.exe"))
+      : IS_MAC
+        ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
+        : ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable"]
+  ).find((file) => fs.existsSync(file));
+  if (!chrome) return console.log("Chrome is not installed, skipping");
+
+  const userData = IS_WIN
+    ? path.join(process.env.LOCALAPPDATA, "Google", "Chrome", "User Data")
+    : IS_MAC
+      ? path.join(HOME, "Library", "Application Support", "Google", "Chrome")
+      : path.join(HOME, ".config", "google-chrome");
+  const hasExtension = (id) => {
+    try {
+      return fs.readdirSync(userData).some((profile) => fs.existsSync(path.join(userData, profile, "Extensions", id)));
+    } catch {
+      return false; // macOS может не пускать в профиль Chrome; тогда расширение найдёт сам browse.
+    }
+  };
+  if (hasExtension(PLAYWRIGHT_EXTENSION)) {
+    console.log(`ACTION: remove the old Playwright Extension: chrome://extensions/?id=${PLAYWRIGHT_EXTENSION}`);
+  }
+
+  if (flags.has("--skip-external")) return;
+  if (run(BROWSE, ["pair", "--list"]).stdout.includes("profile ")) return console.log("Chrome is already paired with browse");
+  if (!hasExtension(CHROME_EXTENSION)) {
+    console.log("ACTION: click 'Add to Chrome' on the page that has just opened in Chrome");
+    spawn(chrome, [`https://chromewebstore.google.com/detail/${CHROME_EXTENSION}`], { detached: true, stdio: "ignore" }).unref();
+    for (const deadline = Date.now() + CHROME_WAIT_MS; !hasExtension(CHROME_EXTENSION) && Date.now() < deadline; ) await sleep(1000);
+  }
+  const wait = hasExtension(CHROME_EXTENSION) || IS_MAC ? ["--wait-seconds", "60"] : ["--no-open", "--no-wait"];
+  console.log(run(BROWSE, ["install", "--agent", "none", ...wait]).stdout.split("\n").filter((line) => /^[✓!]/.test(line)).join("\n"));
+  if (!hasExtension(CHROME_EXTENSION) && !IS_MAC) console.log("ACTION: Chrome is not connected yet; add the extension and run the installer again");
+}
+
+log("Installing browse (Zen and Chrome for agents)");
+installServer();
+log("Replacing the old Chrome setup");
+removeOldChrome();
+registerServer();
+log("Setting up Zen");
+setupZen();
+log("Setting up Chrome");
+await setupChrome();

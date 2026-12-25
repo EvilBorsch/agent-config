@@ -9,7 +9,6 @@ import { fileURLToPath } from "node:url";
 const REPO_DIR = path.dirname(fileURLToPath(import.meta.url));
 const HOME = os.homedir();
 const IS_WIN = process.platform === "win32";
-const CHROME_MCP_BIN = path.join(HOME, ".local", "bin", IS_WIN ? "chrome-mcp.cmd" : "chrome-mcp");
 const REMOTION_SKILLS_REPO = "https://github.com/remotion-dev/skills.git";
 const REMOTION_AGY_PLUGIN_REPO = "https://github.com/remotion-dev/antigravity-plugin";
 
@@ -35,7 +34,7 @@ Options:
   --codex          Codex CLI (~/.codex, ~/.agents/skills)
   --antigravity    Antigravity (~/.gemini/config)
   --opencode       OpenCode (~/.config/opencode)
-  --skip-external  Skip fetching upstream superpowers, impeccable, remotion, and rea
+  --skip-external  Skip fetching upstream superpowers, impeccable, remotion, rea, and browse
   -h, --help       Show this help`);
 }
 
@@ -127,42 +126,6 @@ function readJsonOrEmpty(filePath) {
 function writeJson(filePath, data) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, `${JSON.stringify(data, null, 2)}\n`, "utf8");
-}
-
-function installChromeMcp() {
-  log(`Installing chrome-mcp (${CHROME_MCP_BIN})`);
-  fs.mkdirSync(path.dirname(CHROME_MCP_BIN), { recursive: true });
-  const src = path.join(REPO_DIR, "chrome", IS_WIN ? "chrome-mcp.cmd" : "chrome-mcp");
-  fs.copyFileSync(src, CHROME_MCP_BIN);
-  if (!IS_WIN) fs.chmodSync(CHROME_MCP_BIN, 0o755);
-}
-
-// Регистрирует chrome-mcp как MCP-сервер «chrome» в конфиге CLI, не трогая остальные серверы.
-function registerChromeMcp(format, configPath) {
-  fs.mkdirSync(path.dirname(configPath), { recursive: true });
-  if (format === "codex") {
-    let text = fs.existsSync(configPath) ? fs.readFileSync(configPath, "utf8") : "";
-    const escaped = CHROME_MCP_BIN.replace(/\\/g, "\\\\");
-    const block = `[mcp_servers.chrome]\ncommand = "${escaped}"\nstartup_timeout_sec = 60\n`;
-    const section = /^\[mcp_servers\.chrome\]\r?\n[\s\S]*?(?=\r?\n\[|(?![\s\S]))/m;
-    if (section.test(text)) {
-      text = text.replace(section, block.trimEnd());
-    } else {
-      text = (text.trim() ? `${text.replace(/\r?\n$/, "")}\n\n` : "") + block;
-    }
-    fs.writeFileSync(configPath, text, "utf8");
-    return;
-  }
-
-  const cur = readJsonOrEmpty(configPath);
-  if (format === "opencode") {
-    cur.mcp = cur.mcp && typeof cur.mcp === "object" ? cur.mcp : {};
-    cur.mcp.chrome = { type: "local", command: [CHROME_MCP_BIN], enabled: true, timeout: 120000 };
-  } else {
-    cur.mcpServers = cur.mcpServers && typeof cur.mcpServers === "object" ? cur.mcpServers : {};
-    cur.mcpServers.chrome = { command: CHROME_MCP_BIN, args: [] };
-  }
-  writeJson(configPath, cur);
 }
 
 let remotionSkillsCacheDir = null;
@@ -279,13 +242,6 @@ async function installClaude() {
     }
     runReaSetup("claude_code");
   }
-
-  if (hasCommand("claude")) {
-    run("claude", ["mcp", "remove", "-s", "user", "chrome"], { silent: true });
-    run("claude", ["mcp", "add", "-s", "user", "chrome", "--", CHROME_MCP_BIN]);
-  } else {
-    console.warn(`WARN: claude CLI not found on PATH; run 'claude mcp add -s user chrome -- ${CHROME_MCP_BIN}' after installing Claude Code`);
-  }
 }
 
 function resolveCodexBinary() {
@@ -349,8 +305,6 @@ async function installCodex() {
     fs.copyFileSync(snippetPath, dstPath);
   }
 
-  registerChromeMcp("codex", dstPath);
-
   if (!skipExternal) {
     let spViaPlugin = false;
     let remotionViaPlugin = false;
@@ -406,7 +360,6 @@ async function installAntigravity() {
 
   fs.copyFileSync(path.join(REPO_DIR, "instructions", "AGENTS.md"), path.join(cfgDir, "AGENTS.md"));
   copySharedSkills(skillsDir);
-  registerChromeMcp("antigravity", path.join(cfgDir, "mcp_config.json"));
 
   if (!skipExternal) {
     const spDir = path.join(pluginsDir, "superpowers");
@@ -488,8 +441,6 @@ async function installOpencode() {
   }
   writeJson(dstPath, cur);
 
-  registerChromeMcp("opencode", dstPath);
-
   if (!skipExternal) {
     // Убираем устаревшие симлинки/копии superpowers, чтобы не конфликтовали с нативным плагином OpenCode v2.
     fs.rmSync(path.join(ocDir, "plugins", "superpowers.js"), { force: true });
@@ -525,11 +476,16 @@ async function installOpencode() {
 
 try {
   if (doDetected) detectClis();
-  installChromeMcp();
   if (doClaude) await installClaude();
   if (doCodex) await installCodex();
   if (doAntigravity) await installAntigravity();
   if (doOpencode) await installOpencode();
+  runOrThrow(process.execPath, [
+    path.join(REPO_DIR, "browser", "setup.mjs"),
+    ...Object.entries({ claude: doClaude, codex: doCodex, antigravity: doAntigravity, opencode: doOpencode, "skip-external": skipExternal })
+      .filter(([, enabled]) => enabled)
+      .map(([name]) => `--${name}`),
+  ]);
   log("Done!");
 } finally {
   if (remotionSkillsCacheDir) fs.rmSync(remotionSkillsCacheDir, { recursive: true, force: true });
