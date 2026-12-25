@@ -94,8 +94,11 @@ export function writePrefs(profile, { enabled = true } = {}) {
 
 export function isRunning({ exe, profile }) {
   if (IS_MAC) return spawnSync("pgrep", ["-f", exe], { stdio: "ignore" }).status === 0;
-  // На Linux запущенный Zen держит в профиле символическую ссылку lock, ведущую в никуда.
-  if (!IS_WIN) return Boolean(fs.lstatSync(path.join(profile, "lock"), { throwIfNoEntry: false }));
+  if (!IS_WIN) {
+    // Запущенный Zen держит блокировку этого файла. Ссылка lock рядом не годится: она остаётся и после сбоя.
+    const lock = fs.statSync(path.join(profile, ".parentlock"), { throwIfNoEntry: false });
+    return Boolean(lock) && fs.readFileSync("/proc/locks", "utf8").includes(`:${lock.ino} `);
+  }
   try {
     // Запущенный Zen держит файл открытым монопольно.
     fs.closeSync(fs.openSync(path.join(profile, "parent.lock"), "r+"));
