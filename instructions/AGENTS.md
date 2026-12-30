@@ -68,9 +68,10 @@ End-to-end verification:
 
 Completion requirements:
 
-* The linter and the full unit-test suite run **once**, by the main agent, at the end of the whole user request — not after each plan task, review fix, or subagent.
+* The linter and the full test suite run **once**, by the main agent, at the end of the whole user request — not after each plan task, review fix, or subagent.
 * While working, run only the tests of the packages being changed (TDD red/green included).
-* Re-run a check only if code changed since its last run. In `verification-before-completion`, "fresh evidence" means "run after the last code change", not "run in this message".
+* After a later change, re-run only the tests it could affect, not the full suite. This counts as "fresh evidence" in `verification-before-completion`.
+* Batch fixes before re-running. While fixing a failed test, run only that test.
 * Subagents: the implementer runs tests and lint only for the packages it changed and puts the output in its report. Reviewers read the diff and that output; they run targeted tests only to check a specific suspicion. The main agent does not re-run checks after each subagent.
 
 General expectation:
